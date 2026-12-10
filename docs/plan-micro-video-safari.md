@@ -145,3 +145,7 @@ l'accumulateur (cible 0) aux pixels intérieurs et aux pixels de bord, avec le n
 - In SpringBoard, the `accumulator_color_fragment` draws are large (250x289, 322x1141): Control Center
   platters, not symbols. Their interior colour is low alpha (0.0018 to 0.068), plausible for a material.
 - Next (v187/0501): the red channel of the coverage target, before and after the coverage pass.
+- B1L-0501: no symbol pass in two captures. iconservicesagent redrew nothing (its symbols are cached), and
+  Calculator, on the Mali (186 MB of GPU buffers), drew no RenderBox draw with two targets. The owner
+  reports the same hollow symbols in Calculator (×, ÷, +), not in digits or letters (text).
+- Next (v188/0502): also RenderBox draws with one target, named with their process and format.

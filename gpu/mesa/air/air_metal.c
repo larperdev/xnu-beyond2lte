@@ -7982,13 +7982,25 @@ rwa_render_draw(struct rwa_render *render, const struct rwa_draw *draw,
          .count = draw->vertex_count,
          .index_bias = index_size ? draw->base_vertex : 0,
       };
-      bool b2l_cov = draw->color_count > 1 && (strncmp(fname, "path_", 5) == 0 ||
-                                              strncmp(fname, "accumulator_", 12) == 0);
-      if (b2l_cov)
-         b2l_cov_probe(pipe, surf[1], fname, "before");
+      bool b2l_rb = strncmp(fname, "path_", 5) == 0 || strncmp(fname, "accumulator_", 12) == 0;
+      bool b2l_cov = b2l_rb && draw->color_count > 1;
+      /* B1L-0502: Calculator's symbols drew nothing with two targets; name RenderBox's one-target draws */
+      if (b2l_rb && draw->color_count <= 1 && surf[0] && surf[0]->texture) {
+         static int one;
+         if (one++ < 40) {
+            char l[200];
+            int k = snprintf(l, sizeof(l), "B2L COV: %s[%d] %s one target %ux%u %s", getprogname(), getpid(), fname,
+                             surf[0]->texture->width0, surf[0]->texture->height0,
+                             util_format_short_name(surf[0]->texture->format));
+            (void)sysctlbyname("kern.hakios.say", NULL, NULL, l, (size_t)MIN2(k, (int)sizeof(l) - 1));
+         }
+      }
+      struct pipe_surface *b2l_cs = draw->color_count > 1 ? surf[1] : (b2l_rb ? surf[0] : NULL);
+      if (b2l_rb)
+         b2l_cov_probe(pipe, b2l_cs, fname, "before");
       pipe->draw_vbo(pipe, &info, 0, NULL, &sc, 1);
-      if (b2l_cov)
-         b2l_cov_probe(pipe, surf[1], fname, "after");
+      if (b2l_rb)
+         b2l_cov_probe(pipe, b2l_cs, fname, "after");
       if (b2l_cov && strncmp(fname, "accumulator_", 12) == 0)
          b2l_cov_color(pipe, surf[0], fname);
    }
