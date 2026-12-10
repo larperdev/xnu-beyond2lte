@@ -132,3 +132,16 @@ pour une couverture de 1 : si l'intérieur sort vide, la faute est dans ce que c
 cible 1) ou dans `composite`. Les lignes ne disent pas quel processus dessine ; les icônes du Centre de contrôle passent
 peut-être par iconservicesagent (`accumulator_coverage_fragment`). Prochaine mesure : la couleur écrite par
 l'accumulateur (cible 0) aux pixels intérieurs et aux pixels de bord, avec le nom du processus.
+
+### B1L-0500 measurement (10 December 2026)
+
+- The symbols are drawn by **iconservicesagent**, in small targets (21x17 to 33x26), with
+  `path_exterior_fragment`, `path_interior_fragment` and then `accumulator_coverage_fragment` (not
+  `accumulator_color_fragment`). Their coverage is right before that pass (full 1, min -1, max 1).
+- `accumulator_coverage_fragment` (extracted from the IPSW, not committed) writes no colour: its one
+  output is `float2` to **render target 1**, the coverage target itself: `(mask, 0)`. The symbol's
+  mask is in the RED channel, and green is reset. The 0499/0500 probe read only green, so "after: 0"
+  says nothing about the mask; RT0 is untouched by that pass (the zeros read there are expected).
+- In SpringBoard, the `accumulator_color_fragment` draws are large (250x289, 322x1141): Control Center
+  platters, not symbols. Their interior colour is low alpha (0.0018 to 0.068), plausible for a material.
+- Next (v187/0501): the red channel of the coverage target, before and after the coverage pass.

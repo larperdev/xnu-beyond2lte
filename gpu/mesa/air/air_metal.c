@@ -7377,8 +7377,8 @@ b2l_cov_probe(struct pipe_context *pipe, struct pipe_surface *s, const char *fna
                                        0, 0, w, h, &t);
    if (!m)
       return;
-   unsigned nz = 0, full = 0;
-   float lo = 0, hi = 0;
+   unsigned nz = 0, full = 0, rnz = 0;
+   float lo = 0, hi = 0, rhi = 0, rin = -1;
    bool pick = strcmp(when, "before") == 0;   /* the samples are the coverage's before the draw */
    if (pick)
       b2l_cov_in[0] = b2l_cov_in[1] = b2l_cov_edge[0] = b2l_cov_edge[1] = -1;
@@ -7387,6 +7387,15 @@ b2l_cov_probe(struct pipe_context *pipe, struct pipe_surface *s, const char *fna
       for (unsigned x = 0; x < w; x++) {
          float g = f == PIPE_FORMAT_R16G16_FLOAT ? _mesa_half_to_float(((const uint16_t *)row)[2 * x + 1])
                                                  : ((const float *)row)[2 * x + 1];
+         /* accumulator_coverage_fragment writes the symbol's mask to red (B1L-0501) */
+         float r = f == PIPE_FORMAT_R16G16_FLOAT ? _mesa_half_to_float(((const uint16_t *)row)[2 * x])
+                                                 : ((const float *)row)[2 * x];
+         if (r != 0.0f) {
+            rnz++;
+            rhi = r > rhi ? r : rhi;
+         }
+         if ((int)x == b2l_cov_in[0] && (int)y == b2l_cov_in[1])
+            rin = r;
          if (pick && g >= 0.99f && b2l_cov_in[0] < 0) {
             b2l_cov_in[0] = (int)x;
             b2l_cov_in[1] = (int)y;
@@ -7405,9 +7414,11 @@ b2l_cov_probe(struct pipe_context *pipe, struct pipe_surface *s, const char *fna
       }
    }
    pipe_texture_unmap(pipe, t);
-   char line[200];
-   int n = snprintf(line, sizeof(line), "B2L COV: %s[%d] %s %s: %ux%u %s nonzero %u full %u min %g max %g",
-                    getprogname(), getpid(), fname, when, w, h, util_format_short_name(f), nz, full, lo, hi);
+   char line[240];
+   int n = snprintf(line, sizeof(line), "B2L COV: %s[%d] %s %s: %ux%u %s nonzero %u full %u min %g max %g "
+                    "red nonzero %u max %g at-interior %g",
+                    getprogname(), getpid(), fname, when, w, h, util_format_short_name(f), nz, full, lo, hi,
+                    rnz, rhi, rin);
    (void)sysctlbyname("kern.hakios.say", NULL, NULL, line, (size_t)MIN2(n, (int)sizeof(line) - 1));
    lines++;
 }
