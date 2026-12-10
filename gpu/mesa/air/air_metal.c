@@ -7326,6 +7326,36 @@ out:
  * before the accumulator reads it. iOS 27's Control Center symbols keep their edge and lose their fill; this says
  * which pass loses it. Green channel (RenderBox writes y only): pixels, non-zero, >= 0.99 in magnitude, min, max.
  * Boot-arg b2l_covprobe=0 turns it off; at most 80 lines a process. */
+static int b2l_cov_in[2] = { -1, -1 }, b2l_cov_edge[2] = { -1, -1 };   /* x, y of the last probe's samples */
+
+/* B2L (B1L-0500, diagnostic): the colour the accumulator wrote at the interior and edge pixels its coverage had */
+static void
+b2l_cov_color(struct pipe_context *pipe, struct pipe_surface *s, const char *fname)
+{
+   if (!s || !s->texture)
+      return;
+   unsigned bs = util_format_get_blocksize(s->texture->format);
+   char line[220];
+   int n = snprintf(line, sizeof(line), "B2L COV: %s[%d] %s colour %s:", getprogname(), getpid(), fname,
+                    util_format_short_name(s->texture->format));
+   for (int k = 0; k < 2; k++) {
+      const int *xy = k ? b2l_cov_edge : b2l_cov_in;
+      if (xy[0] < 0 || bs > 16) {
+         n += snprintf(line + n, sizeof(line) - n, " %s none", k ? "edge" : "interior");
+         continue;
+      }
+      struct pipe_transfer *t = NULL;
+      const uint8_t *m = pipe_texture_map(pipe, s->texture, s->u.tex.level, s->u.tex.first_layer, PIPE_MAP_READ,
+                                          xy[0], xy[1], 1, 1, &t);
+      n += snprintf(line + n, sizeof(line) - n, " %s (%d,%d)=", k ? "edge" : "interior", xy[0], xy[1]);
+      for (unsigned i = 0; m && i < bs && n < (int)sizeof(line) - 3; i++)
+         n += snprintf(line + n, sizeof(line) - n, "%02x", m[i]);
+      if (m)
+         pipe_texture_unmap(pipe, t);
+   }
+   (void)sysctlbyname("kern.hakios.say", NULL, NULL, line, (size_t)MIN2(n, (int)sizeof(line) - 1));
+}
+
 static void
 b2l_cov_probe(struct pipe_context *pipe, struct pipe_surface *s, const char *fname, const char *when)
 {
@@ -7349,11 +7379,22 @@ b2l_cov_probe(struct pipe_context *pipe, struct pipe_surface *s, const char *fna
       return;
    unsigned nz = 0, full = 0;
    float lo = 0, hi = 0;
+   bool pick = strcmp(when, "before") == 0;   /* the samples are the coverage's before the draw */
+   if (pick)
+      b2l_cov_in[0] = b2l_cov_in[1] = b2l_cov_edge[0] = b2l_cov_edge[1] = -1;
    for (unsigned y = 0; y < h; y++) {
       const uint8_t *row = m + (size_t)y * t->stride;
       for (unsigned x = 0; x < w; x++) {
          float g = f == PIPE_FORMAT_R16G16_FLOAT ? _mesa_half_to_float(((const uint16_t *)row)[2 * x + 1])
                                                  : ((const float *)row)[2 * x + 1];
+         if (pick && g >= 0.99f && b2l_cov_in[0] < 0) {
+            b2l_cov_in[0] = (int)x;
+            b2l_cov_in[1] = (int)y;
+         }
+         if (pick && g > 0.05f && g < 0.45f && b2l_cov_edge[0] < 0) {
+            b2l_cov_edge[0] = (int)x;
+            b2l_cov_edge[1] = (int)y;
+         }
          if (g != 0.0f) {
             nz++;
             if (g >= 0.99f || g <= -0.99f)
@@ -7365,8 +7406,8 @@ b2l_cov_probe(struct pipe_context *pipe, struct pipe_surface *s, const char *fna
    }
    pipe_texture_unmap(pipe, t);
    char line[200];
-   int n = snprintf(line, sizeof(line), "B2L COV: %s %s: %ux%u %s nonzero %u full %u min %g max %g", fname, when,
-                    w, h, util_format_short_name(f), nz, full, lo, hi);
+   int n = snprintf(line, sizeof(line), "B2L COV: %s[%d] %s %s: %ux%u %s nonzero %u full %u min %g max %g",
+                    getprogname(), getpid(), fname, when, w, h, util_format_short_name(f), nz, full, lo, hi);
    (void)sysctlbyname("kern.hakios.say", NULL, NULL, line, (size_t)MIN2(n, (int)sizeof(line) - 1));
    lines++;
 }
@@ -7937,6 +7978,8 @@ rwa_render_draw(struct rwa_render *render, const struct rwa_draw *draw,
       pipe->draw_vbo(pipe, &info, 0, NULL, &sc, 1);
       if (b2l_cov)
          b2l_cov_probe(pipe, surf[1], fname, "after");
+      if (b2l_cov && strncmp(fname, "accumulator_", 12) == 0)
+         b2l_cov_color(pipe, surf[0], fname);
    }
 
    /* Waited for here, on the same grounds as a dispatch: a picture that was never drawn
