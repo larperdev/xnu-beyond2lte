@@ -149,3 +149,10 @@ l'accumulateur (cible 0) aux pixels intérieurs et aux pixels de bord, avec le n
   Calculator, on the Mali (186 MB of GPU buffers), drew no RenderBox draw with two targets. The owner
   reports the same hollow symbols in Calculator (×, ÷, +), not in digits or letters (text).
 - Next (v188/0502): also RenderBox draws with one target, named with their process and format.
+- B1L-0502 (Calculator, 100 s console, `out/logs/console-0502-calculator.txt`, not committed): Calculator
+  draws its symbols into 537x487-class passes with three colour targets (RGBA16F, RG32F coverage, RGBA16F)
+  and a Depth32Float_Stencil8 attachment (format 260). Only `path_distance_fragment` reached the probe
+  (edges, max 0.5, no interior); no `path_interior_fragment`, no accumulator draw, no one-target RenderBox
+  draw, and no refused draw or failed job. The accumulator pipeline is made (PIPESHAPE) but no draw of it
+  was seen. Open: does RenderBox fill these symbols through the stencil (a draw with no fragment function,
+  which the probe cannot name), or are those draws lost before `rwa_render_draw`?
