@@ -134,7 +134,8 @@ Remember(UINT8 Item)
 STATIC VOID
 RememberGpu(UINT8 Gpu)
 {
-    (VOID)gRT->SetVariable(L"B2LBootMenuGpu", &mB2lMenuGuid,
+    /* B2LBootMenuGpu2: the "2" forgets choices made while "old" was the default (11 December) */
+    (VOID)gRT->SetVariable(L"B2LBootMenuGpu2", &mB2lMenuGuid,
                            EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS, sizeof(Gpu), &Gpu);
 }
 
@@ -143,7 +144,7 @@ RememberedGpu(VOID)
 {
     UINT8 Gpu = B2L_GPU_DEFAULT;
     UINTN Size = sizeof(Gpu);
-    if (EFI_ERROR(gRT->GetVariable(L"B2LBootMenuGpu", &mB2lMenuGuid, NULL, &Size, &Gpu)) || Size != sizeof(Gpu) ||
+    if (EFI_ERROR(gRT->GetVariable(L"B2LBootMenuGpu2", &mB2lMenuGuid, NULL, &Size, &Gpu)) || Size != sizeof(Gpu) ||
         Gpu >= B2L_GPU_COUNT)
         return B2L_GPU_DEFAULT;
     return Gpu;

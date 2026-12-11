@@ -10,7 +10,7 @@
 enum b2l_menu_item { B2L_MENU_BOOT, B2L_MENU_BOOT_MACOS, B2L_MENU_HOLD, B2L_MENU_RECOVERY, B2L_MENU_REBOOT, B2L_MENU_COUNT };
 /* The iOS GPU driver, chosen on the page "Boot iOS" opens; passed to the kernel as b2l_gpu= (b2l_gpu_name). */
 enum b2l_gpu { B2L_GPU_NATIVE, B2L_GPU_PANVK, B2L_GPU_OLD, B2L_GPU_COUNT };
-#define B2L_GPU_DEFAULT B2L_GPU_OLD     /* until the new drivers are proven on the phone */
+#define B2L_GPU_DEFAULT B2L_GPU_NATIVE  /* owner, 11 December: the new driver by default */
 enum b2l_menu_key { B2L_KEY_NONE, B2L_KEY_UP, B2L_KEY_DOWN, B2L_KEY_SELECT, B2L_KEY_BACK };
 enum b2l_menu_action {
     B2L_ACT_NONE,       /* nothing changed */

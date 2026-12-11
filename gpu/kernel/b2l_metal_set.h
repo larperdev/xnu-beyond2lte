@@ -6,4 +6,7 @@
 #define _PEXPERT_ARM64_B2L_METAL_SET_H
 #define B2L_METAL_SET     "b2l-metal-v189"   /* its SYSTEM directory, and /usr/local/lib/<set> on iOS */
 #define B2L_METAL_PLUGIN  "B2LMetalv189"     /* MetalPluginName, /System/Library/Extensions/<plugin>.bundle */
+/* the iOS 27 drivers (b2l_gpu=native|panvk): Scion's frontend bundle; it runs mali-metal or PanVK per process */
+#define B2L_METAL27_PLUGIN "StarbiteMetal"
+#define B2L_METAL27_CLASS  "HotMTL2Device"
 #endif

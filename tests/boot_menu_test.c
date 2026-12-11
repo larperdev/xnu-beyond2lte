@@ -33,10 +33,13 @@ main(void)
     assert(b2l_menu_event(&m, B2L_KEY_DOWN, 1000) == B2L_ACT_REDRAW && m.selected == B2L_MENU_REBOOT);
     assert(b2l_menu_event(&m, B2L_KEY_SELECT, 1100) == B2L_ACT_REBOOT);
     assert(b2l_menu_event(&m, B2L_KEY_DOWN, 1300) == B2L_ACT_REDRAW && m.selected == B2L_MENU_BOOT);
-    /* "Boot iOS" opens the GPU driver page on the default driver; select there boots with the driver under the cursor. */
-    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 1400) == B2L_ACT_REDRAW && m.gpu_page && m.selected == B2L_GPU_DEFAULT);
-    assert(b2l_menu_event(&m, B2L_KEY_DOWN, 1600) == B2L_ACT_REDRAW && m.selected == (B2L_GPU_DEFAULT + 1u) % B2L_GPU_COUNT);
-    assert(b2l_menu_event(&m, B2L_KEY_UP, 1800) == B2L_ACT_REDRAW && m.selected == B2L_GPU_DEFAULT);
+    /* "Boot iOS" opens the GPU driver page on the menu's driver (new menus: the default, native); select there boots
+     * with the driver under the cursor. */
+    assert(m.gpu == B2L_GPU_DEFAULT && B2L_GPU_DEFAULT == B2L_GPU_NATIVE);
+    m.gpu = B2L_GPU_OLD;
+    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 1400) == B2L_ACT_REDRAW && m.gpu_page && m.selected == B2L_GPU_OLD);
+    assert(b2l_menu_event(&m, B2L_KEY_DOWN, 1600) == B2L_ACT_REDRAW && m.selected == B2L_GPU_NATIVE);
+    assert(b2l_menu_event(&m, B2L_KEY_UP, 1800) == B2L_ACT_REDRAW && m.selected == B2L_GPU_OLD);
     assert(b2l_menu_event(&m, B2L_KEY_UP, 2000) == B2L_ACT_REDRAW && m.selected == B2L_GPU_PANVK);
     assert(b2l_menu_event(&m, B2L_KEY_BACK, 2200) == B2L_ACT_REDRAW && !m.gpu_page && m.selected == B2L_MENU_BOOT);
     assert(b2l_menu_event(&m, B2L_KEY_SELECT, 2400) == B2L_ACT_REDRAW && m.gpu_page);

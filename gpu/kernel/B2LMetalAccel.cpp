@@ -68,9 +68,14 @@ b2l_metal_accel_start(void)
 	}
 	int ui = 1;
 	(void)PE_parse_boot_argn("b2l_metal_ui", &ui, sizeof(ui));
+	/* the boot menu's GPU driver (b2l_gpu=native|panvk|old): the first two are Scion's iOS 27 bundle */
+	char gpu[16] = "old";
+	(void)PE_parse_boot_arg_str("b2l_gpu", gpu, sizeof(gpu));
+	bool m27 = ui && (strcmp(gpu, "native") == 0 || strcmp(gpu, "panvk") == 0);
+	const char *plugin = m27 ? B2L_METAL27_PLUGIN : ui ? B2L_METAL_PLUGIN : "B2LMetalV3";
 	accel->setName("B2LMetal");
-	accel->setProperty("MetalPluginName", ui ? B2L_METAL_PLUGIN : "B2LMetalV3");
-	accel->setProperty("MetalPluginClassName", ui ? "B2LMetalUIDevice" : "HakiosMetalDevice");
+	accel->setProperty("MetalPluginName", plugin);
+	accel->setProperty("MetalPluginClassName", m27 ? B2L_METAL27_CLASS : ui ? "B2LMetalUIDevice" : "HakiosMetalDevice");
 	accel->setProperty("IOClass", "IOAcceleratorES");
 	if (!accel->attach(platform) || !accel->start(platform)) {
 		IOLog("B2L METAL: IOAcceleratorES did not start\n");
@@ -80,7 +85,7 @@ b2l_metal_accel_start(void)
 	accel->registerService();
 	b2l_accel = accel;      /* the attach keeps it alive; kept for b2l_metal_ui_fallback */
 	accel->release();
-	IOLog("B2L METAL: IOAcceleratorES published: MetalPluginName %s (b2l_metal_ui=%d)\n", ui ? B2L_METAL_PLUGIN : "B2LMetalV3", ui);
+	IOLog("B2L METAL: IOAcceleratorES published: MetalPluginName %s (b2l_metal_ui=%d, b2l_gpu=%s)\n", plugin, ui, gpu);
 }
 
 void
