@@ -156,3 +156,16 @@ l'accumulateur (cible 0) aux pixels intérieurs et aux pixels de bord, avec le n
   draw, and no refused draw or failed job. The accumulator pipeline is made (PIPESHAPE) but no draw of it
   was seen. Open: does RenderBox fill these symbols through the stencil (a draw with no fragment function,
   which the probe cannot name), or are those draws lost before `rwa_render_draw`?
+
+## 11 December 2026: what the 0502 console says about speed and memory
+
+- The GPU's clock is not known. `pll_mhz()` (b2l_mali_core.c) reads `PLL_CON0` at +0x140 of CMU_G3D mapped at
+  0x17400000 (the 9810's address). Samsung's 9820 cmucal-sfr.c puts CMU_G3D at **0x18400000**, where +0x140 is
+  `PLL_CON0_MUX_CLKCMU_G3D_SWITCH_USER`, and its PLL_G3D elsewhere. So "mhz=26" in `B2L PWR` is a wrong reading,
+  not a measurement. ACPM accepted the 650 MHz request at boot (`ret=0`); whether the G76 runs at it is unmeasured.
+- Where backboardd's driver calls go (10 s, a busy window): Mali selector 0x7d, the wait for a GPU job: 99 calls,
+  1155 ms (about 11.7 ms each); framebuffer selectors 5 and 6: 969 ms and 748 ms; job submits: 3314 calls, 38 ms.
+  The commit work loop held 1344 ms in 45 commits (longest 144 ms), 819 ms waited for the driver lock.
+  The time "in the kernel" is mostly waiting for the GPU and the panel, not kernel work.
+- Memory: backboardd's footprint 1491 MB (1036 MB of its own memory, 264 MB of GPU buffers); Scion measures
+  about 250 MB for backboardd on its bridge. To find: what grows.
