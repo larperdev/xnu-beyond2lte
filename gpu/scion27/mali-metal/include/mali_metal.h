@@ -26,7 +26,7 @@ extern "C" {
 /* GPU_ID as Mesa 26.2.6 takes it (product id << 16 | revision): Mali-G72, the Exynos 9810's, as the phone's kernel
  * answers GPU_PROD_ID 0x6221 and GPU_REVISION 0x0010 (r0p1: VERSION_MAJOR 15:12, VERSION_MINOR 11:4, STATUS 3:0).
  * Mesa looks models up by product id; the revision only gates anisotropic filtering (from r0p3), which is refused. */
-#define MM_G72_GPU_ID 0x62210010ull
+#define MM_G72_GPU_ID 0x72110000ull   /* B2L: the S10's G76 (Bifrost v7) */
 /* TILER_FEATURES of the G72: bin size log2 9, max levels 8 (what panfrost reads from the register). */
 #define MM_G72_TILER_FEATURES 0x809u
 

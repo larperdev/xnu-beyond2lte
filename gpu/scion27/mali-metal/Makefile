@@ -18,7 +18,7 @@ MESA_CFLAGS = $(shell cat $(MESA_OUT)/mali-metal.cflags 2>/dev/null)
 MESA_LIBS   = $(shell cat $(MESA_OUT)/mali-metal.libs 2>/dev/null)
 # Mesa's headers are not -Wextra clean; our files are held to -Wall -Werror with what Mesa's own build turns off.
 CFLAGS    ?= -O1 -g
-override CFLAGS += -std=c11 -Wall -Werror -Wno-unused-function -DPAN_ARCH=6 -Iinclude -Isrc
+override CFLAGS += -std=c11 -Wall -Werror -Wno-unused-function -DPAN_ARCH=7 -Wno-shift-count-overflow -Iinclude -Isrc
 SAN       ?= address,undefined
 ifneq ($(SAN),)
 override CFLAGS += -fsanitize=$(SAN) -fno-omit-frame-pointer -fno-sanitize-recover=all

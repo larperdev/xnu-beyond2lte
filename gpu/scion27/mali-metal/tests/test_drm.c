@@ -158,8 +158,8 @@ drmIoctl(int fd, unsigned long request, void *arg)
       struct drm_panfrost_get_param *p = arg;
       K.params++;
       switch (p->param) {
-      case DRM_PANFROST_PARAM_GPU_PROD_ID: p->value = 0x6221; return 0;
-      case DRM_PANFROST_PARAM_GPU_REVISION: p->value = 0x0010; return 0; /* the phone's (N1, 9 December) */
+      case DRM_PANFROST_PARAM_GPU_PROD_ID: p->value = MM_G72_GPU_ID >> 16; return 0;
+      case DRM_PANFROST_PARAM_GPU_REVISION: p->value = MM_G72_GPU_ID & 0xffff; return 0;
       case DRM_PANFROST_PARAM_TILER_FEATURES: p->value = 0x809; return 0;
       /* what a kernel's threadgroup memory is sized by: the stand-in's own values, not read off the phone */
       case DRM_PANFROST_PARAM_SHADER_PRESENT: p->value = 0x3f3f3f; return 0;
@@ -338,7 +338,7 @@ test_failures(void)
 
    k_reset();
    struct mm_gpu *g = mm_drm_gpu_open();
-   CHECK(g && g->gpu_id == 0x62210010 && g->tiler_features == 0x809, "the G72's id and tiler features");
+   CHECK(g && g->gpu_id == MM_G72_GPU_ID && g->tiler_features == 0x809, "the G72's id and tiler features");
    if (!g)
       return;
    struct mm_bo bo;

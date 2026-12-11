@@ -1038,8 +1038,8 @@ mm_device_new(struct mm_gpu *gpu)
    dev->gpu = gpu;
    mm_switches_read();
    dev->model = pan_get_model(gpu->gpu_id, 0);
-   if (!dev->model || pan_arch(gpu->gpu_id) != 6) {
-      mm_set_error("mali-metal: GPU 0x%llx is not a Bifrost v6 GPU Mesa knows", (unsigned long long)gpu->gpu_id);
+   if (!dev->model || pan_arch(gpu->gpu_id) != PAN_ARCH) {
+      mm_set_error("mali-metal: GPU 0x%llx is not the Bifrost GPU (v%d) this build is for", (unsigned long long)gpu->gpu_id, PAN_ARCH);
       free(dev);
       return NULL;
    }
@@ -1612,14 +1612,19 @@ mm_varying_index(unsigned present, enum pan_special_varying v)
 static mali_pixel_format
 mm_special_format(enum pan_special_varying v)
 {
-   /* Gallium's pan_varying_formats[] with the v6 default swizzle (pan_special_format). */
+   /* Gallium's pan_varying_formats[] with the v6 default swizzle (pan_special_format); v7 has none. */
+#if PAN_ARCH <= 6
+#define MM_SWZ(n) pan_get_default_swizzle(n)
+#else
+#define MM_SWZ(n) 0
+#endif
    switch (v) {
    case PAN_VARY_POSITION:
-      return (MALI_SNAP_4 << 12) | pan_get_default_swizzle(4);
+      return (MALI_SNAP_4 << 12) | MM_SWZ(4);
    case PAN_VARY_FRAGCOORD:
-      return (MALI_RGBA32F << 12) | pan_get_default_swizzle(4);
+      return (MALI_RGBA32F << 12) | MM_SWZ(4);
    case PAN_VARY_PSIZ:
-      return (MALI_R16F << 12) | pan_get_default_swizzle(1);
+      return (MALI_R16F << 12) | MM_SWZ(1);
    default:
       UNREACHABLE("special varying");
    }

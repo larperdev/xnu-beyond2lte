@@ -11,7 +11,7 @@
 #include <string.h>
 
 #include "mali_metal.h"
-#include "../../drivers/gpu/mali/hakios.mali_va.h"
+#include "../../../kernel/hakios.mali_va.h"   /* B2L: our kernel's allocator (gpu/kernel) */
 
 static bool
 fake_bo_add(struct mm_fake_gpu *f, void *host, uint64_t size, bool exec, const char *name, struct mm_bo *out)

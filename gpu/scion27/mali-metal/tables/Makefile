@@ -13,7 +13,7 @@ MESA_CFLAGS = $(shell cat $(CFLAGS_F) 2>/dev/null)
 MESA_LIBS   = $(shell cat $(LIBS_F) 2>/dev/null)
 
 CFLAGS    ?= -O1 -g
-override CFLAGS += -std=c11 -Wall -Werror -Wno-unused-function -DPAN_ARCH=6 -Iinclude -Isrc
+override CFLAGS += -std=c11 -Wall -Werror -Wno-unused-function -DPAN_ARCH=7 -Wno-shift-count-overflow -Iinclude -Isrc
 SAN       ?= address,undefined
 ifneq ($(SAN),)
 override CFLAGS += -fsanitize=$(SAN) -fno-omit-frame-pointer -fno-sanitize-recover=all

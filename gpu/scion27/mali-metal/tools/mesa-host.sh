@@ -1,7 +1,7 @@
 #!/bin/sh
 # mali-metal's Mesa: the PanVK pin (Mesa 26.2.6, its sha256 and its patch list, read from tools/ios27/metal/mk-panvk27.sh so
 # the two never drift apart), built for this machine with only what mali-metal links: the Bifrost compiler, NIR, the
-# panfrost v6 descriptor library and pandecode. Mesa stays outside the repository: fetched here, built under OUT,
+# panfrost v7 descriptor library (B2L: the G76; Scion builds v6 for the G72) and pandecode. Mesa stays outside the repository: fetched here, built under OUT,
 # deleted with `rm -rf OUT`.
 #
 # usage: mali-metal/tools/mesa-host.sh [OUT]          (OUT: default mali-metal/out/mesa)
@@ -75,7 +75,7 @@ if [ ! -f "$B/build.ninja" ]; then
 		-Dshader-cache=disabled -Dlmsensors=disabled >"$OUT/meson.log" 2>&1 || { tail -20 "$OUT/meson.log"; exit 1; }
 fi
 
-LIBS="src/compiler/air/libair.a src/panfrost/lib/libpan-arch-v6.a src/panfrost/lib/libpan-format-v6.a src/panfrost/lib/libpanfrost_lib.a
+LIBS="src/compiler/air/libair.a src/panfrost/lib/libpan-arch-v7.a src/panfrost/lib/libpan-format-v7.a src/panfrost/lib/libpanfrost_lib.a
 src/panfrost/compiler/bifrost/libpanfrost_bifrost.a src/panfrost/compiler/midgard/libpanfrost_midgard.a src/panfrost/compiler/libpanfrost_compiler.a
 src/panfrost/compiler/bifrost/libpanfrost_bifrost_disasm.a src/panfrost/compiler/bifrost/valhall/libpanfrost_valhall_disasm.a
 src/panfrost/compiler/midgard/libpanfrost_midgard_disasm.a
@@ -87,17 +87,17 @@ src/compiler/nir/libnir.a src/compiler/libcompiler.a src/util/libmesa_util.a src
 src/c11/impl/libmesa_util_c11.a"
 (cd "$B" && ninja $LIBS src/compiler/air/air2nir >"$OUT/ninja.log" 2>&1) || { tail -30 "$OUT/ninja.log"; exit 1; }
 
-# The flags Mesa compiles its own v6 descriptor library with (include paths made absolute), and the archives in link
+# The flags Mesa compiles its own v7 descriptor library with (include paths made absolute), and the archives in link
 # order (the static archives repeated once: pandecode and the descriptor library call into each other).
 python3 - "$B" "$OUT/mali-metal.cflags" "$here/tools/mesa/air" <<'EOF'
 import json, os, shlex, sys
 build, out = sys.argv[1], sys.argv[2]
 for e in json.load(open(os.path.join(build, "compile_commands.json"))):
-    if e["file"].endswith("src/panfrost/lib/pan_desc.c") and "libpan-arch-v6" in e["command"]:
+    if e["file"].endswith("src/panfrost/lib/pan_desc.c") and "libpan-arch-v7" in e["command"]:
         args = shlex.split(e["command"])
         break
 else:
-    sys.exit("mesa-host: no compile command for the v6 descriptor library")
+    sys.exit("mesa-host: no compile command for the v7 descriptor library")
 keep = []
 for a in args:
     if a.startswith("-I"):

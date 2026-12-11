@@ -9,7 +9,7 @@
 #include "lib/pan_format.h"
 #include "util/format/u_format.h"
 
-#if PAN_ARCH != 6
+#if PAN_ARCH != 6 && PAN_ARCH != 7
 #error "mali-metal/tables is built for Bifrost v6 (Mali-G72) only"
 #endif
 
