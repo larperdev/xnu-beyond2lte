@@ -85,6 +85,46 @@ extern "C" void sys_dcache_flush(void *start, size_t len)
 	__asm__ volatile("dsb sy" ::: "memory");
 }
 
+/*
+ * B2L (B1L-0345, ported to 24B119): no rotated render target for the window server. With the display at 90 or 270
+ * degrees CA::OGL::MetalContext::get_surface() asks for a 3040x1440 texture turned over the 1440x3040 display surface;
+ * mali-metal's pass into that turned texture hung (0511, Geometry Dash: the fragment job never ran). The branch at
+ * 0x18434f310 (ldrb w8,[x24,#0x110]; tbnz w8,#2 to the orientation test) becomes a nop: the path QuartzCore takes with
+ * framebuffer compression, which composes in portrait coordinates. The word is compared first.
+ * shortcut: 24B119 and backboardd only; another iOS build leaves it unpatched (logged).
+ */
+extern "C" const void *_dyld_get_shared_cache_range(size_t *length);
+extern "C" void sys_icache_invalidate(void *start, size_t len);
+
+__attribute__((constructor)) static void b2l_portrait_display_target(void)
+{
+	const char *name = getprogname();
+	if (name == NULL || strcmp(name, "backboardd") != 0)
+		return;
+	size_t length = 0;
+	const char *cache = (const char *)_dyld_get_shared_cache_range(&length);
+	const size_t off = 0x18434f310UL - 0x180000000UL;
+	if (cache == NULL || off + sizeof(uint32_t) > length) {
+		sm2_log("B2L ROTATION: no shared cache, nothing patched");
+		return;
+	}
+	uint32_t *at = (uint32_t *)(cache + off);
+	if (*at != 0x37101088u) {
+		sm2_log("B2L ROTATION: word %08x is not 24B119's, nothing patched", *at);
+		return;
+	}
+	vm_address_t page = (vm_address_t)at & ~(vm_address_t)PAGE_MASK;
+	kern_return_t kr = vm_protect(mach_task_self(), page, PAGE_SIZE, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+	if (kr != KERN_SUCCESS) {
+		sm2_log("B2L ROTATION: page not writable (%d), nothing patched", kr);
+		return;
+	}
+	*at = 0xd503201fu; /* nop */
+	kr = vm_protect(mach_task_self(), page, PAGE_SIZE, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+	sys_icache_invalidate(at, sizeof(*at));
+	sm2_log("B2L ROTATION: display targets stay portrait (word %08x, protect %d)", *at, kr);
+}
+
 /* Metal validation failures abort by default; frameworks with Apple-GPU-only kernels (MPS) report one on any other device. */
 __attribute__((constructor)) static void sm2_error_mode(void)
 {
