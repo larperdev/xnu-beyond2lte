@@ -242,6 +242,15 @@ def assemble(cfg, tree, force):
     if have != upstream_tree(cfg, tree) and not force:
         die(f'{tree} has changes the repository does not have (run export first, or --force to lose them):\n' +
             differences(tree, want, have)[:3000])
+    # the files this assembly rewrites: an unchanged one gets its old time back below, so make does not rebuild
+    # everything that includes a patched header (each kernel build was a full one, ~1150 files)
+    touched = git(tree, 'diff', '--name-only', '--no-renames', 'HEAD').splitlines() + \
+        git(tree, 'ls-files', '--others', '--exclude-standard').splitlines()
+    before = {}
+    for path in touched:
+        f = tree / path
+        if f.is_file():
+            before[path] = (hashlib.sha256(f.read_bytes()).digest(), f.stat().st_mtime_ns)
     git(tree, 'checkout', '-q', '--', '.')
     git(tree, 'clean', '-q', '-fd')          # (the excludes are kept: core.excludesFile)
     for tree_path, repo_path in cfg.overlay_files().items():
@@ -253,7 +262,13 @@ def assemble(cfg, tree, force):
             git(tree, 'apply', '--whitespace=nowarn', str(cfg.patches / patch))
     if current_tree(tree) != want:
         die('the assembled tree differs from what the repository describes (bug)')
-    print(f'{tree}: assembled')
+    kept = 0
+    for path, (digest, mtime) in before.items():
+        f = tree / path
+        if f.is_file() and hashlib.sha256(f.read_bytes()).digest() == digest:
+            os.utime(f, ns=(mtime, mtime))
+            kept += 1
+    print(f'{tree}: assembled ({len(before) - kept} of {len(before)} rewritten files changed)')
 
 
 def export(cfg, tree):
