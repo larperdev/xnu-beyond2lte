@@ -14,6 +14,7 @@
 #include <libkern/c++/OSString.h>
 #include <pexpert/pexpert.h>
 #include <pexpert/arm64/b2l_metal_set.h>
+#include <sys/errno.h>
 #if XNU_TARGET_OS_OSX
 /* B1L-0418 (from ios-guacamole 0009): macOS Metal discovery matches IOServiceMatching("IOAccelerator"), the
  * IOGraphicsFamily base; without it WindowServer logs "No suitable Metal devices" and aborts after 30 s. */
@@ -38,6 +39,8 @@ OSDefineMetaClassAndStructors(IOAcceleratorES, IOService);
 
 extern "C" void b2l_metal_accel_start(void);
 extern "C" void b2l_metal_ui_fallback(void);
+extern "C" char b2l_gpu_now[16];               /* kern.b2l_gpu (b2l_exec_graphics_diag.h) */
+extern "C" int b2l_metal_select(const char *gpu);
 
 /*
  * B1L-0080 (M6b): with b2l_metal_ui on (the default of this build), the plug-in is B2LMetalv169 -- Scion's Mali driver,
@@ -73,6 +76,7 @@ b2l_metal_accel_start(void)
 	(void)PE_parse_boot_arg_str("b2l_gpu", gpu, sizeof(gpu));
 	bool m27 = ui && (strcmp(gpu, "native") == 0 || strcmp(gpu, "panvk") == 0);
 	const char *plugin = m27 ? B2L_METAL27_PLUGIN : ui ? B2L_METAL_PLUGIN : "B2LMetalV3";
+	strlcpy(b2l_gpu_now, m27 ? gpu : "old", sizeof(b2l_gpu_now));
 	accel->setName("B2LMetal");
 	accel->setProperty("MetalPluginName", plugin);
 	accel->setProperty("MetalPluginClassName", m27 ? B2L_METAL27_CLASS : ui ? "B2LMetalUIDevice" : "HakiosMetalDevice");
@@ -97,4 +101,23 @@ b2l_metal_ui_fallback(void)
 	b2l_accel->setProperty("MetalPluginName", "B2LMetalV3");
 	b2l_accel->setProperty("MetalPluginClassName", "HakiosMetalDevice");
 	IOLog("B2L METAL: backboardd started three times: back to B2LMetalV3 (the CPU renderer) for the next one\n");
+}
+
+/*
+ * 0512, B2L Diag's GPU driver page (HakiosMali 0x79): "native", "panvk" or "old" for the next backboardd. The plug-in
+ * reads kern.b2l_gpu at each launch, so native and PanVK need only the new name; "old" is another plug-in. Until the
+ * next boot only: the boot menu's choice is the one a boot starts with. 0, or EINVAL.
+ */
+int
+b2l_metal_select(const char *gpu)
+{
+	bool m27 = strcmp(gpu, "native") == 0 || strcmp(gpu, "panvk") == 0;
+	if (b2l_accel == NULL || (!m27 && strcmp(gpu, "old") != 0)) {
+		return EINVAL;
+	}
+	b2l_accel->setProperty("MetalPluginName", m27 ? B2L_METAL27_PLUGIN : B2L_METAL_PLUGIN);
+	b2l_accel->setProperty("MetalPluginClassName", m27 ? B2L_METAL27_CLASS : "B2LMetalUIDevice");
+	strlcpy(b2l_gpu_now, gpu, sizeof(b2l_gpu_now));
+	IOLog("B2L METAL: the GPU driver is now %s (B2L Diag), for the next backboardd\n", gpu);
+	return 0;
 }

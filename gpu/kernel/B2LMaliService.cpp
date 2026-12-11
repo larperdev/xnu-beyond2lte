@@ -69,6 +69,8 @@ static inline void MiniIOMobileFramebufferShow(const uint8_t *, uint32_t, uint32
 #include <pexpert/pexpert.h>
 
 extern "C" void b2l_metal_accel_start(void);  /* B2LMetalAccel.cpp (B1L-0044) */
+extern "C" int b2l_metal_select(const char *gpu);          /* B2LMetalAccel.cpp (0512) */
+extern "C" int b2l_restart_backboardd(void);               /* bsd/kern/b2l_exec_graphics_diag.h (0512) */
 extern "C" void hakios_keep(const char * format, ...) __printflike(1, 2);
 
 extern "C" {
@@ -120,6 +122,7 @@ enum {
 	kPanfrostGetParam       = 0x44,
 	kPanfrostGetBOOffset    = 0x45,
 	kPanfrostMadvise        = 0x48,
+	kHakiosMaliSelectGpu    = 0x79,         /* ours: the GPU driver for the next backboardd, which is restarted (char[16]) */
 	kHakiosMaliCacheClean   = 0x7a,         /* ours: clean and invalidate a range of the caller's pages (struct mali_cache_clean) */
 	kHakiosMaliImportHost   = 0x7b,         /* ours, as StarbiteMali's IMPORT_HOST: a client's own pages as a buffer */
 	kHakiosMaliSurfaceSeq   = 0x7c,         /* ours: a surface's last job, or "drawing, not yet sent" (struct mali_surface_seq) */
@@ -1232,6 +1235,17 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 			IOLog("B2L MALI: B1L-0478 fairness: %llu submits waited for their previous job, %llu ms in all\n",
 			    gMaliFairWaits, gMaliFairWaitedUs / 1000);
 		}
+	}
+	/* 0512: B2L Diag's driver choice, then backboardd again (outside the lock: launchd's restart draws at once) */
+	if (selector == kHakiosMaliSelectGpu) {
+		char gpu[16];
+		memcpy(gpu, r.raw, sizeof(gpu));
+		gpu[sizeof(gpu) - 1] = 0;
+		if (b2l_metal_select(gpu) != 0) {
+			return kIOReturnBadArgument;
+		}
+		(void)b2l_restart_backboardd();
+		return kIOReturnSuccess;
 	}
 	/* B2L: the cache clean, outside the lock (23 MB is a few ms of other clients' time) */
 	if (selector == kHakiosMaliCacheClean) {

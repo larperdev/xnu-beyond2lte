@@ -293,10 +293,15 @@ nmd_native(void)
    return nmd_is_native;
 }
 
-/* B2L: the boot-arg b2l_gpu=: 1 "panvk", 2 "native", 0 absent or anything else. */
+/* B2L: the GPU driver: 1 "panvk", 2 "native", 0 anything else. kern.b2l_gpu (0512: the boot menu's choice, or B2L
+ * Diag's since), else the boot-arg b2l_gpu= (an older kernel). */
 static int
 nmd_b2l_gpu(void)
 {
+   char now[16] = {0};
+   size_t nl = sizeof(now) - 1;
+   if (sysctlbyname("kern.b2l_gpu", now, &nl, NULL, 0) == 0 && now[0])
+      return !strcmp(now, "panvk") ? 1 : !strcmp(now, "native") ? 2 : 0;
    char args[1024];
    size_t n = sizeof(args) - 1;
    if (sysctlbyname("kern.bootargs", args, &n, NULL, 0) != 0)
@@ -326,7 +331,8 @@ nmd_device_open(const char *loader, const char *cache)
    if (!(b2l_gpu == 2 && access(NMD_VAR "/mtl2-native", F_OK) != 0) && !nmd_listed(NMD_VAR "/mtl2-native"))
       return nmb_device_open(loader, cache);
    nmd_marker_path(path, sizeof(path));
-   FILE *m = fopen(path, "r");
+   /* 0512, the owner's decision: with native chosen, an earlier failure does not send this launch to the bridge */
+   FILE *m = b2l_gpu == 2 ? NULL : fopen(path, "r");
    if (m) {
       char why[256] = {0};
       if (!fgets(why, sizeof(why), m))

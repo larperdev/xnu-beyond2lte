@@ -50,7 +50,7 @@ b2l_exec_render_env(struct image_params *imgp, int pointer_size)
 	PE_parse_boot_argn("b2l_metal_ui", &ui, sizeof(ui));
 	PE_parse_boot_argn("b2l_ca_async", &async, sizeof(async));
 	PE_parse_boot_argn("b2l_ca_triple", &triple, sizeof(triple));
-	bool gpu = ui && b2l_bb_starts < 3;
+	bool gpu = ui;   /* the owner's decision: no CPU renderer after three starts any more */
 	if (!enabled || (pointer_size != 4 && pointer_size != 8)) return 0;
 	const char *path = imgp->ip_strings + strlen(EXECUTABLE_KEY);
 	for (unsigned i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
@@ -254,16 +254,18 @@ b2l_exec_block_loops(struct image_params *imgp)
 	return 0;
 }
 
-/* B1L-0080 (M6b): backboardd's starts since boot; at the third, Metal goes back to the CPU renderer for it */
-extern void b2l_metal_ui_fallback(void);
+/* B1L-0080 (M6b): backboardd's starts since boot, counted and logged. The fallback to the CPU renderer at the third
+ * start is gone (owner's decision, 0512): the driver is chosen in the boot menu or by B2L Diag (b2l_restart_backboardd). */
+static int b2l_bb_pid;   /* the last backboardd's pid, for b2l_restart_backboardd */
 static void
 b2l_exec_count_backboardd(struct image_params *imgp)
 {
 	const char *path = imgp->ip_strings + strlen(EXECUTABLE_KEY);
 	if (strcmp(path, B2L_BB_PATH)) return;
 	int n = __atomic_add_fetch(&b2l_bb_starts, 1, __ATOMIC_RELAXED);
+	proc_t np = vfs_context_proc(imgp->ip_vfs_context);   /* the new process, for a spawn too */
+	__atomic_store_n(&b2l_bb_pid, proc_getpid(np), __ATOMIC_RELAXED);
 	printf("B2L METAL: backboardd start %d\n", n);
-	if (n == 3) b2l_metal_ui_fallback();
 }
 /* B1L-0377: every program started with OS_ACTIVITY_DT_MODE=YES. libsystem_trace takes it only when AMFI's answer to
  * call 90 allows development variables (b2l_amfi_constraint.h, while a USB host has the port open by default); then
@@ -336,3 +338,26 @@ b2l_exec_graphics_diag(struct image_params *imgp, int pointer_size)
 	return 0;
 }
 #endif
+
+/* 0512: the GPU driver chosen since boot ("native", "panvk" or "old"), read by the iOS 27 plug-in (kern.b2l_gpu) and set
+ * by the boot menu's b2l_gpu= or by B2L Diag (HakiosMali 0x79, b2l_metal_select). */
+char b2l_gpu_now[16];
+SYSCTL_STRING(_kern, OID_AUTO, b2l_gpu, CTLFLAG_RD | CTLFLAG_LOCKED, b2l_gpu_now, sizeof(b2l_gpu_now), "");
+
+/* 0512: backboardd killed, so launchd starts it again with the driver just chosen. 0, or ESRCH. */
+int
+b2l_restart_backboardd(void)
+{
+	int pid = __atomic_load_n(&b2l_bb_pid, __ATOMIC_RELAXED);
+	proc_t p = pid > 0 ? proc_find(pid) : PROC_NULL;
+	if (p == PROC_NULL) return ESRCH;
+	char name[32];
+	proc_name(pid, name, sizeof(name));
+	int error = strcmp(name, "backboardd") ? ESRCH : 0;
+	if (!error) {
+		printf("B2L METAL: backboardd[%d] killed to start again on the driver %s\n", pid, b2l_gpu_now);
+		psignal(p, SIGKILL);
+	}
+	proc_rele(p);
+	return error;
+}
