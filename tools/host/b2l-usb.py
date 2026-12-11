@@ -244,11 +244,11 @@ def install(p, src, launch, respring):
     print(f'{app}: {ident}, {sum(1 for f in files if f[1] is not None)} files, '
           f'{sum(len(f[1]) for f in files if f[1] is not None)} bytes -> {final}')
     for d in ('/private/var/b2l-sideload', stage, f'{stage}/{app}'):
-        console(p, f'mkdir {d}', r'usb: mkdir .*: (done|exists)')
+        console(p, f'mkdir {d}', r'usb: mkdir .*: (done|exists)', 15)
     for rel, data, mode in sorted(files, key=lambda f: (f[1] is not None, f[0])):
         path = f'{stage}/{app}/{rel}'
         if data is None:
-            console(p, f'mkdir {path}', r'usb: mkdir .*: (done|exists)')
+            console(p, f'mkdir {path}', r'usb: mkdir .*: (done|exists)', 15)
             continue
         if rel == exe or data[:4] in (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe') or mode & 0o111:
             mode = 0o755

@@ -65,6 +65,20 @@ static void sm2_log(const char *fmt, ...)
  */
 extern "C" void sys_dcache_flush(void *start, size_t len)
 {
+	/* B2L: our kernel traps EL0's DC CIVAC (SCTLR.UCI 0, for the Exynos' JIT code): a trap a line, 0.3 to 5 s a frame for
+	 * 23 MB. HakiosMali's 0x7a cleans the range in one call; the loop below only if it is not there. */
+	static io_connect_t b2l_conn;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		io_service_t s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("HakiosMali"));
+		if (s && IOServiceOpen(s, mach_task_self(), 0, &b2l_conn) != KERN_SUCCESS)
+			b2l_conn = 0;
+		if (s)
+			IOObjectRelease(s);
+	});
+	struct { uint64_t addr, size; } range = { (uint64_t)(uintptr_t)start, len };
+	if (len == 0 || (b2l_conn && IOConnectCallStructMethod(b2l_conn, 0x7a, &range, sizeof(range), NULL, NULL) == KERN_SUCCESS))
+		return;
 	uintptr_t a = (uintptr_t)start & ~(uintptr_t)63, end = (uintptr_t)start + len;
 	for (; a < end; a += 64)
 		__asm__ volatile("dc civac, %0" :: "r"(a) : "memory");
