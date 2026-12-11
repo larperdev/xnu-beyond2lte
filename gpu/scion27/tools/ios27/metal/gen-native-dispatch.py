@@ -285,6 +285,8 @@ nmd_clean_exit(void)
    pthread_mutex_unlock(&nmd_marker_lock);
 }
 
+int (*nmd_b2l_import_surface)(uint32_t, const void *);
+
 int
 nmd_native(void)
 {
@@ -389,6 +391,8 @@ nmd_device_open(const char *loader, const char *cache)
       implemented += abi[j].implemented;
    }
    hook(nmd_on_refusal);
+   /* B2L: the next no-copy import is this IOSurface (HakiosMali's request 0x7e), not the caller's cached pages */
+   nmd_b2l_import_surface = (int (*)(uint32_t, const void *))dlsym(h, "mm_b2l_import_surface");
    /* N10: mali-metal's must-say lines (its hang report) to our log; a library from before N10 has no such hook */
    void (*log_hook)(void (*)(const char *)) = (void (*)(void (*)(const char *)))dlsym(h, "mm_set_log_hook");
    if (log_hook)
@@ -448,6 +452,8 @@ def main():
         h.write("/* The device, from the driver /var/local/mtl2-native picks for this process (the bridge by default). */\n")
         h.write("NmbDevice *nmd_device_open(const char *loader, const char *cache);\n")
         h.write("/* 1 when this process runs on mali-metal. */\nint nmd_native(void);\n")
+        h.write("/* B2L: mali-metal's mm_b2l_import_surface, when it has one (NULL otherwise). */\n"
+                "extern int (*nmd_b2l_import_surface)(uint32_t, const void *);\n")
         h.write("#ifdef __cplusplus\n}\n#endif\n")
         h.write("#ifndef NMD_NO_MACROS\n")
         for _, name, _ in protos:

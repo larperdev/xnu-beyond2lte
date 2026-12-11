@@ -247,10 +247,65 @@ drm_bo_new(void *impl, uint64_t size, bool exec, const char *name, struct mm_bo 
    return true;
 }
 
+/* B2L: the frontend names the IOSurface behind its next no-copy import on this thread. HakiosMali then gives the
+ * surface's own buffer (request 0x7e, as the old driver did): the kernel knows it is the surface, cleans the processor's
+ * caches only when a processor wrote it, and the display waits for the job that draws it. No cache maintenance here. */
+static __thread uint32_t b2l_surface_id;
+static __thread uintptr_t b2l_surface_base;
+static __thread int b2l_surface_done;
+
+/* id 0: whether this thread's last named import went through the kernel (1) or fell back to its pages (0) */
+__attribute__((visibility("default"))) int
+mm_b2l_import_surface(uint32_t id, const void *base)
+{
+   if (!id)
+      return b2l_surface_done;
+   b2l_surface_id = id;
+   b2l_surface_base = (uintptr_t)base;
+   b2l_surface_done = 0;
+   return 0;
+}
+
+static bool
+drm_bo_import_surface(struct mm_drm_gpu *g, void *cpu, uint64_t size, uint32_t id, uintptr_t base, const char *name,
+                      struct mm_bo *out)
+{
+   struct starbite_drm_surface s = {.surface = id};
+   if ((uintptr_t)cpu < base || starbite_drm_surface(g->fd, &s) != 0)
+      return false;
+   const uint64_t at = s.offset + ((uintptr_t)cpu - base);
+   if (at + size > s.size)
+      return false;
+   struct mm_drm_bo bo = {.handle = s.handle, .cpu = cpu, .size = size, .refs = 1, .kind = MM_BO_KIND_IMPORT};
+   struct drm_panfrost_get_bo_offset o = {.handle = bo.handle};
+   pthread_mutex_lock(&g->lock);
+   g->stats.imports++;
+   if (drmIoctl(g->fd, DRM_IOCTL_PANFROST_GET_BO_OFFSET, &o)) {
+      drm_close(g, &bo);
+      pthread_mutex_unlock(&g->lock);
+      return false;
+   }
+   bo.base_gpu = o.offset;
+   bo.gpu = o.offset + at;
+   const bool tracked = drm_track(g, &bo);
+   if (!tracked)
+      drm_close(g, &bo);
+   pthread_mutex_unlock(&g->lock);
+   if (tracked)
+      *out = (struct mm_bo){.cpu = cpu, .gpu = bo.gpu, .size = size, .imported = true, .name = name};
+   return tracked;
+}
+
 static bool
 drm_bo_import(void *impl, void *cpu, uint64_t size, const char *name, struct mm_bo *out)
 {
    struct mm_drm_gpu *g = impl;
+   if (b2l_surface_id) {
+      const uint32_t id = b2l_surface_id;
+      b2l_surface_id = 0;
+      if (drm_bo_import_surface(g, cpu, size, id, b2l_surface_base, name, out))
+         return b2l_surface_done = 1;   /* else the caller's pages, as before */
+   }
    /* StarbiteMali imports whole 16 KiB pages only (a start and a length on 16 KiB, else kIOReturnBadArgument); Metal's
     * no-copy buffers start on a page but their lengths need not be whole pages (N9: 46 of them, 4096 to 1478656
     * bytes, refused). The kernel gets the 16 KiB window around the caller's bytes (pages of the caller's own mapping:
