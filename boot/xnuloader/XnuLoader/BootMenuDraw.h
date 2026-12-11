@@ -13,6 +13,7 @@ struct b2l_menu_view {
     unsigned timeout_s;         /* full countdown, for the bar */
     const char *status;         /* replaces the countdown line when not NULL (e.g. "Rebooting...") */
     const char *note;           /* amber message under the menu, may be NULL; printable ASCII, wrapped */
+    int gpu_page;               /* the iOS GPU driver page: `selected` is an enum b2l_gpu */
 };
 
 void b2l_menu_render(uint32_t *pixels, uint32_t stride, uint32_t width, uint32_t height,

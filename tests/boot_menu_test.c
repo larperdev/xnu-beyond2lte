@@ -2,6 +2,7 @@
 #include "../boot/xnuloader/XnuLoader/BootMenu.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 static struct b2l_menu m;
 
@@ -32,7 +33,25 @@ main(void)
     assert(b2l_menu_event(&m, B2L_KEY_DOWN, 1000) == B2L_ACT_REDRAW && m.selected == B2L_MENU_REBOOT);
     assert(b2l_menu_event(&m, B2L_KEY_SELECT, 1100) == B2L_ACT_REBOOT);
     assert(b2l_menu_event(&m, B2L_KEY_DOWN, 1300) == B2L_ACT_REDRAW && m.selected == B2L_MENU_BOOT);
-    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 1400) == B2L_ACT_BOOT);
+    /* "Boot iOS" opens the GPU driver page on the default driver; select there boots with the driver under the cursor. */
+    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 1400) == B2L_ACT_REDRAW && m.gpu_page && m.selected == B2L_GPU_DEFAULT);
+    assert(b2l_menu_event(&m, B2L_KEY_DOWN, 1600) == B2L_ACT_REDRAW && m.selected == (B2L_GPU_DEFAULT + 1u) % B2L_GPU_COUNT);
+    assert(b2l_menu_event(&m, B2L_KEY_UP, 1800) == B2L_ACT_REDRAW && m.selected == B2L_GPU_DEFAULT);
+    assert(b2l_menu_event(&m, B2L_KEY_UP, 2000) == B2L_ACT_REDRAW && m.selected == B2L_GPU_PANVK);
+    assert(b2l_menu_event(&m, B2L_KEY_BACK, 2200) == B2L_ACT_REDRAW && !m.gpu_page && m.selected == B2L_MENU_BOOT);
+    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 2400) == B2L_ACT_REDRAW && m.gpu_page);
+    assert(b2l_menu_event(&m, B2L_KEY_UP, 2600) == B2L_ACT_REDRAW && m.selected == B2L_GPU_PANVK);
+    assert(b2l_menu_event(&m, B2L_KEY_UP, 2800) == B2L_ACT_REDRAW && m.selected == B2L_GPU_NATIVE);
+    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 3000) == B2L_ACT_BOOT && m.gpu == B2L_GPU_NATIVE);
+    assert(!strcmp(b2l_gpu_name(B2L_GPU_NATIVE), "native") && !strcmp(b2l_gpu_name(B2L_GPU_PANVK), "panvk") &&
+           !strcmp(b2l_gpu_name(B2L_GPU_OLD), "old"));
+    /* The page opens on the driver the caller remembered; the countdown boots with it, without the page. */
+    b2l_menu_init(&m, B2L_MENU_BOOT, 5000, B2L_START_NORMAL, 0);
+    m.gpu = B2L_GPU_PANVK;
+    assert(b2l_menu_event(&m, B2L_KEY_NONE, 5000) == B2L_ACT_BOOT && m.gpu == B2L_GPU_PANVK && !m.gpu_page);
+    b2l_menu_init(&m, B2L_MENU_BOOT, 0, B2L_START_NORMAL, 0);
+    m.gpu = B2L_GPU_PANVK;
+    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 100) == B2L_ACT_REDRAW && m.selected == B2L_GPU_PANVK);
 
     /* Debounce: the same key within 150 ms is dropped, another key is not, the same key later is taken. */
     b2l_menu_init(&m, B2L_MENU_BOOT, 0, B2L_START_NORMAL, 0);
@@ -66,11 +85,11 @@ main(void)
     assert(b2l_menu_event(&m, B2L_KEY_NONE, 5000) == B2L_ACT_BOOT_MACOS);
     b2l_menu_init(&m, B2L_MENU_BOOT, 5000, B2L_START_NORMAL, 0);
     m.default_macos = 1;
-    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 100) == B2L_ACT_BOOT && !m.counting);
+    assert(b2l_menu_event(&m, B2L_KEY_SELECT, 100) == B2L_ACT_REDRAW && m.gpu_page && !m.counting);
 
     /* An out-of-range remembered value falls back to boot. */
     b2l_menu_init(&m, 77, 5000, B2L_START_NORMAL, 0);
     assert(m.selected == B2L_MENU_BOOT);
-    puts("boot menu: countdown, wrap, select, debounce, back, forced starts PASS");
+    puts("boot menu: countdown, wrap, select, GPU driver page, debounce, back, forced starts PASS");
     return 0;
 }

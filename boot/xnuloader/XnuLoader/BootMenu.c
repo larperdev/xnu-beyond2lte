@@ -14,6 +14,14 @@ b2l_menu_init(struct b2l_menu *menu, unsigned remembered, uint32_t timeout_ms, e
     menu->last_key = B2L_KEY_NONE;
     menu->last_key_ms = 0;
     menu->default_macos = 0;
+    menu->gpu_page = 0;
+    menu->gpu = B2L_GPU_DEFAULT;
+}
+
+const char *
+b2l_gpu_name(unsigned gpu)
+{
+    return gpu == B2L_GPU_NATIVE ? "native" : gpu == B2L_GPU_PANVK ? "panvk" : "old";
 }
 
 unsigned
@@ -46,6 +54,14 @@ b2l_menu_event(struct b2l_menu *menu, enum b2l_menu_key key, uint64_t now_ms)
     menu->last_key_ms = now_ms;
     int was_counting = menu->counting;
     menu->counting = 0;             /* any key stops the automatic boot */
+    if (menu->gpu_page) {           /* the GPU driver page: three entries, BACK returns to the main page */
+        switch (key) {
+        case B2L_KEY_UP: menu->selected = (menu->selected + B2L_GPU_COUNT - 1u) % B2L_GPU_COUNT; return B2L_ACT_REDRAW;
+        case B2L_KEY_DOWN: menu->selected = (menu->selected + 1u) % B2L_GPU_COUNT; return B2L_ACT_REDRAW;
+        case B2L_KEY_SELECT: menu->gpu = menu->selected; return B2L_ACT_BOOT;
+        default: menu->gpu_page = 0; menu->selected = B2L_MENU_BOOT; return B2L_ACT_REDRAW;
+        }
+    }
     switch (key) {
     case B2L_KEY_UP:
         menu->selected = (menu->selected + B2L_MENU_COUNT - 1u) % B2L_MENU_COUNT;
@@ -55,7 +71,10 @@ b2l_menu_event(struct b2l_menu *menu, enum b2l_menu_key key, uint64_t now_ms)
         return B2L_ACT_REDRAW;
     case B2L_KEY_SELECT:
         switch (menu->selected) {
-        case B2L_MENU_BOOT: return B2L_ACT_BOOT;
+        case B2L_MENU_BOOT:         /* opens the GPU driver page, the cursor on the driver last used */
+            menu->gpu_page = 1;
+            menu->selected = menu->gpu < B2L_GPU_COUNT ? menu->gpu : B2L_GPU_DEFAULT;
+            return B2L_ACT_REDRAW;
         case B2L_MENU_BOOT_MACOS: return B2L_ACT_BOOT_MACOS;   /* only on an explicit choice, never the countdown */
         case B2L_MENU_HOLD: return B2L_ACT_HOLD;
         case B2L_MENU_RECOVERY: return B2L_ACT_RECOVERY;

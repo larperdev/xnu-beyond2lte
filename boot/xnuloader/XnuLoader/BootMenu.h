@@ -8,6 +8,9 @@
 #include <stdint.h>
 
 enum b2l_menu_item { B2L_MENU_BOOT, B2L_MENU_BOOT_MACOS, B2L_MENU_HOLD, B2L_MENU_RECOVERY, B2L_MENU_REBOOT, B2L_MENU_COUNT };
+/* The iOS GPU driver, chosen on the page "Boot iOS" opens; passed to the kernel as b2l_gpu= (b2l_gpu_name). */
+enum b2l_gpu { B2L_GPU_NATIVE, B2L_GPU_PANVK, B2L_GPU_OLD, B2L_GPU_COUNT };
+#define B2L_GPU_DEFAULT B2L_GPU_OLD     /* until the new drivers are proven on the phone */
 enum b2l_menu_key { B2L_KEY_NONE, B2L_KEY_UP, B2L_KEY_DOWN, B2L_KEY_SELECT, B2L_KEY_BACK };
 enum b2l_menu_action {
     B2L_ACT_NONE,       /* nothing changed */
@@ -28,6 +31,8 @@ struct b2l_menu {
     enum b2l_menu_key last_key;
     uint64_t last_key_ms;
     int default_macos;          /* B1L-0395: countdown boots macOS (BOOT header cmdline b2l_default_os=macos) */
+    int gpu_page;               /* "Boot iOS" chosen: `selected` is now an enum b2l_gpu */
+    unsigned gpu;               /* the driver iOS boots with (the countdown's too); set by the caller, default B2L_GPU_DEFAULT */
 };
 
 /* remembered: the item chosen last time (B2L_MENU_COUNT if none). It only places the cursor: when the countdown ends
@@ -36,6 +41,8 @@ void b2l_menu_init(struct b2l_menu *menu, unsigned remembered, uint32_t timeout_
                    uint64_t now_ms);
 /* One key (or B2L_KEY_NONE for a clock tick). Pure function of the state, the key and the time. */
 enum b2l_menu_action b2l_menu_event(struct b2l_menu *menu, enum b2l_menu_key key, uint64_t now_ms);
+/* "native", "panvk" or "old": the value of the kernel argument b2l_gpu= */
+const char *b2l_gpu_name(unsigned gpu);
 /* Whole seconds left before the automatic boot, 0 when no countdown runs. */
 unsigned b2l_menu_seconds_left(const struct b2l_menu *menu, uint64_t now_ms);
 

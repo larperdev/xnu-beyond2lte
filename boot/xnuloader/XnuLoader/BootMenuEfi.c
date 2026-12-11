@@ -45,6 +45,10 @@ STATIC EFI_GUID mB2lMenuGuid = { 0x78da37fb, 0x7929, 0x467d, { 0xbc, 0xd8, 0xd3,
 STATIC CONST CHAR16 *mItems[B2L_MENU_COUNT] = {
     L"Boot iOS", L"Boot macOS 27 (test)", L"Stay here (don't boot)", L"Reboot to recovery (untested)", L"Reboot",
 };
+STATIC CONST CHAR16 *mGpuItems[B2L_GPU_COUNT] = {
+    L"Native GPU driver (Scion iOS 27, updated)", L"PanVK GPU driver (Metal over Vulkan)", L"Old GPU driver (before the update)",
+};
+STATIC unsigned mGpu = B2L_GPU_DEFAULT;      /* the driver chosen (or remembered), for B2lBootMenuGpu */
 STATIC EFI_GRAPHICS_OUTPUT_PROTOCOL *mGop;
 STATIC UINT32 *mPixels;     /* back buffer, one GOP mode in size, kept for the loader's lifetime */
 
@@ -98,15 +102,21 @@ Draw(CONST struct b2l_menu *Menu, UINT64 Now, CONST CHAR8 *Note, CONST CHAR8 *St
         mPixels = AllocatePool((UINTN)mGop->Mode->Info->HorizontalResolution * mGop->Mode->Info->VerticalResolution * 4);
     if (mPixels) {
         UINT32 W = mGop->Mode->Info->HorizontalResolution, H = mGop->Mode->Info->VerticalResolution;
-        struct b2l_menu_view View = { Menu->selected, Left, B2L_MENU_TIMEOUT_S, Status, Note };
+        struct b2l_menu_view View = { Menu->selected, Left, B2L_MENU_TIMEOUT_S, Status, Note, Menu->gpu_page };
         b2l_menu_render(mPixels, W, W, H, &View);
         if (!EFI_ERROR(mGop->Blt(mGop, (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)mPixels, EfiBltBufferToVideo, 0, 0, 0, 0, W, H, 0)))
             return;
     }
     gST->ConOut->ClearScreen(gST->ConOut);
     Print(L"iOS 27 - Galaxy S10\r\n\r\n");
-    for (UINTN I = 0; I < B2L_MENU_COUNT; I++)
-        Print(L" %s %s\r\n", I == Menu->selected ? L">" : L" ", mItems[I]);
+    if (Menu->gpu_page) {
+        Print(L"Boot iOS with which GPU driver? (Bixby: back)\r\n");
+        for (UINTN I = 0; I < B2L_GPU_COUNT; I++)
+            Print(L" %s %s\r\n", I == Menu->selected ? L">" : L" ", mGpuItems[I]);
+    } else {
+        for (UINTN I = 0; I < B2L_MENU_COUNT; I++)
+            Print(L" %s %s\r\n", I == Menu->selected ? L">" : L" ", mItems[I]);
+    }
     Print(L"\r\nVolume +/-: move    Power: select    Bixby: stop the timer\r\n");
     if (Status) Print(L"%a\r\n", Status);
     else if (Left) Print(L"Booting iOS in %u s\r\n", Left);
@@ -119,6 +129,30 @@ Remember(UINT8 Item)
     /* Best effort: a failure only means the cursor starts on "Boot iOS" next time. */
     (VOID)gRT->SetVariable(L"B2LBootMenuItem", &mB2lMenuGuid,
                            EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS, sizeof(Item), &Item);
+}
+
+STATIC VOID
+RememberGpu(UINT8 Gpu)
+{
+    (VOID)gRT->SetVariable(L"B2LBootMenuGpu", &mB2lMenuGuid,
+                           EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS, sizeof(Gpu), &Gpu);
+}
+
+STATIC unsigned
+RememberedGpu(VOID)
+{
+    UINT8 Gpu = B2L_GPU_DEFAULT;
+    UINTN Size = sizeof(Gpu);
+    if (EFI_ERROR(gRT->GetVariable(L"B2LBootMenuGpu", &mB2lMenuGuid, NULL, &Size, &Gpu)) || Size != sizeof(Gpu) ||
+        Gpu >= B2L_GPU_COUNT)
+        return B2L_GPU_DEFAULT;
+    return Gpu;
+}
+
+CONST CHAR8 *
+B2lBootMenuGpu(VOID)
+{
+    return (CONST CHAR8 *)b2l_gpu_name(mGpu);
 }
 
 STATIC unsigned
@@ -166,6 +200,7 @@ B2lBootMenu(CONST CHAR8 *Note, BOOLEAN NoCountdown)
     struct b2l_menu Menu;
     B2L_BOOT_CHOICE Choice = B2L_CHOICE_BOOT;
 
+    mGpu = RememberedGpu();
     if (gST->ConIn == NULL || gST->ConOut == NULL) return B2L_CHOICE_BOOT;   /* no keypad: old behaviour */
     /* BDS arms a 5-minute watchdog for applications; "Stay here" must not end in a firmware reset. */
     (VOID)gBS->SetWatchdogTimer(0, 0, 0, NULL);
@@ -173,6 +208,7 @@ B2lBootMenu(CONST CHAR8 *Note, BOOLEAN NoCountdown)
 
     enum b2l_menu_start Start = NoCountdown ? B2L_START_FORCE_MENU : ProbeStart(Timer);
     b2l_menu_init(&Menu, Remembered(), B2L_MENU_TIMEOUT_S * 1000u, Start, NowMs());
+    Menu.gpu = mGpu;
     Menu.default_macos = B2lBootDefaultMacos();
     if (Menu.default_macos && Start == B2L_START_NORMAL) Menu.selected = B2L_MENU_BOOT_MACOS;
     Draw(&Menu, NowMs(), Note, NULL);
@@ -182,19 +218,26 @@ B2lBootMenu(CONST CHAR8 *Note, BOOLEAN NoCountdown)
         enum b2l_menu_action Action = b2l_menu_event(&Menu, Key, Now);
         if (Action == B2L_ACT_NONE) continue;
         if (Action == B2L_ACT_REDRAW) { Draw(&Menu, Now, Note, NULL); continue; }
-        Remember((UINT8)Menu.selected);
-        if (Action == B2L_ACT_BOOT) { Choice = B2L_CHOICE_BOOT; break; }
+        Remember((UINT8)(Menu.gpu_page ? B2L_MENU_BOOT : Menu.selected));
+        if (Action == B2L_ACT_BOOT) {
+            mGpu = Menu.gpu;
+            RememberGpu((UINT8)mGpu);
+            Choice = B2L_CHOICE_BOOT;
+            break;
+        }
         if (Action == B2L_ACT_BOOT_MACOS) { Choice = B2L_CHOICE_BOOT_MACOS; break; }
         if (Action == B2L_ACT_HOLD) {
             Draw(&Menu, Now, Note, "Not booting. Press any key for the menu.");
             while (WaitKey(Timer, 1000) == B2L_KEY_NONE) {}
             b2l_menu_init(&Menu, Menu.selected, 0, B2L_START_FORCE_MENU, NowMs());
+            Menu.gpu = mGpu;
             Draw(&Menu, NowMs(), Note, NULL);
             continue;
         }
         Draw(&Menu, Now, Note, Action == B2L_ACT_RECOVERY ? "Rebooting to recovery..." : "Rebooting...");
         Reset(Action == B2L_ACT_RECOVERY);
         b2l_menu_init(&Menu, Menu.selected, 0, B2L_START_FORCE_MENU, NowMs());
+        Menu.gpu = mGpu;
     }
     if (Timer) gBS->CloseEvent(Timer);
     gST->ConOut->ClearScreen(gST->ConOut);

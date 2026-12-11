@@ -8,6 +8,8 @@ typedef enum { B2L_CHOICE_BOOT, B2L_CHOICE_BOOT_MACOS } B2L_BOOT_CHOICE;
  * shown under the menu; NoCountdown after a failed boot so a broken kernel is never retried in a loop.
  * Without a console input or output it returns at once (the loader then boots as it did before the menu). */
 B2L_BOOT_CHOICE B2lBootMenu(CONST CHAR8 *Note, BOOLEAN NoCountdown);
+/* "native", "panvk" or "old": the iOS GPU driver the last B2lBootMenu chose (or remembered), for b2l_gpu=. */
+CONST CHAR8 *B2lBootMenuGpu(VOID);
 /* Leaves the loader's own error messages on screen until a key is pressed. */
 VOID B2lBootFailed(EFI_STATUS Status);
 

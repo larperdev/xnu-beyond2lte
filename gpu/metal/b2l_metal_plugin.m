@@ -98,6 +98,10 @@ psay(const char *format, ...)
 		 * in its dealloc, via -[HakiosMetalDevice dealloc]); one unused object a process is the price. */
 		return nil;
 	}
+	/* the GPU driver chosen in the boot menu (b2l_gpu=native|panvk|old); only the old one is installed so far */
+	const char *gpu = strstr(args, "b2l_gpu=");
+	if (gpu != NULL && strncmp(gpu + 8, "old", 3) != 0)
+		psay("%s: b2l_gpu=%.6s asked, not installed yet: the old driver", me, gpu + 8);
 	psay("%s (pid %d) asks for a device: the Mali's", me, getpid());
 	self = [super initWithAcceleratorPort:port];
 	psay("device %s", self != nil ? "made" : "NOT made");

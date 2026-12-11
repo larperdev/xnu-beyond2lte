@@ -30,6 +30,11 @@ static const char *const details[B2L_MENU_COUNT] = {
     "Start iOS 27 now", "Start macOS 27 (test)", "Don't boot, wait in this menu", "Restart into TWRP (untested)", "Restart the phone",
 };
 
+static const char *const gpu_labels[B2L_GPU_COUNT] = { "Native GPU driver", "PanVK GPU driver", "Old GPU driver" };
+static const char *const gpu_details[B2L_GPU_COUNT] = {
+    "Scion's iOS 27 native driver (updated)", "Metal over Vulkan (PanVK)", "The driver from before the update",
+};
+
 static void put(const struct canvas *c, int x, int y, uint32_t color)
 {
     if (x >= 0 && y >= 0 && (uint32_t)x < c->w && (uint32_t)y < c->h) c->px[(uint32_t)y * c->stride + (uint32_t)x] = color;
@@ -149,6 +154,27 @@ void b2l_menu_render(uint32_t *pixels, uint32_t stride, uint32_t width, uint32_t
     centered(&c, &big, 1, y, "Galaxy S10 - XNU loader", DIM);
 
     y = H * 29 / 100;
+    if (v->gpu_page) {          /* "Boot iOS": which GPU driver; Bixby goes back */
+        centered(&c, &big, 1, y, "Boot iOS with which GPU driver?", TEXT);
+        y += (int)big.h + 48;
+        for (unsigned i = 0; i < B2L_GPU_COUNT; i++, y += ch + gap) {
+            int sel = i == v->selected;
+            round_rect(&c, margin, y, cw, ch, 40, sel ? ACCENT : CARD, BG);
+            int ix = margin + 40, iy = y + (ch - 128) / 2, tx = ix + 128 + 40;
+            icon(&c, ix, iy, icon_ios26, ICON_IOS26_SIZE);
+            text(&c, &big, 1, tx, y + 36, gpu_labels[i], TEXT);
+            text(&c, &small, 1, tx, y + 36 + (int)big.h + 16, gpu_details[i], sel ? DIM_SEL : DIM);
+            if (sel) text(&c, &big, 1, margin + cw - 64 - (int)big.w, y + (ch - (int)big.h) / 2, ">", TEXT);
+        }
+        static const char *const gkeys[3][2] = { { "Volume +/-", "move" }, { "Power", "boot iOS" }, { "Bixby", "back" } };
+        int gx = margin + 64;
+        y = H - 120 - 3 * ((int)big.h + 24);
+        for (unsigned i = 0; i < 3; i++, y += (int)big.h + 24) {
+            text(&c, &big, 1, gx, y, gkeys[i][0], TEXT);
+            text(&c, &big, 1, gx + 14 * (int)big.w, y, gkeys[i][1], DIM);
+        }
+        return;
+    }
     for (unsigned i = 0; i < B2L_MENU_COUNT; i++, y += ch + gap) {
         int sel = i == v->selected;
         uint32_t fill = sel ? ACCENT : CARD;
