@@ -209,7 +209,11 @@ static void b2l_metal_publish(vfs_context_t ctx)
      * the plug-in's console log (HOT_MTL2_CONSOLE=1) so the USB capture shows what each engine does. Kept as they
      * are once written (b2l_apps_publish checks them); an edited file shows as error 22 and is left alone. */
     {
-        static const unsigned char clients[] = "backboardd\n", env[] = "HOT_MTL2_CONSOLE=1\n";
+        static const unsigned char clients[] = "backboardd\n", env[] =
+            /* Scion's defaults (tools/ios27/fullroot/steps.d/metal-ca/80-metal-ca.sh): surfaces cleaned only when their
+             * seed moved, no DRM leak tracking, PanVK's indexed draws as direct draws (their -55 % vertex/tiler time) */
+            "SWEET_MTL2_DEXR=1\nSWEET_MTL2_FLUSH=2\nSTARBITE_DRM_LEAKS=0\n"
+            "STARBITE_PANVK_CPU_MINMAX=1\nSTARBITE_PANVK_CPU_DIRECT=1\nHOT_MTL2_CONSOLE=1\n";
         int le = b2l_apps_directory("/private/var/local", ctx);
         if (!le) le = b2l_apps_publish("/private/var/local/mtl2-clients", "/private/var/local/.mtl2-clients", clients, sizeof(clients) - 1, 0644, ctx);
         /* 0506: backboardd runs as mobile (501); its shader cache and mali-metal's launch marker need these two
