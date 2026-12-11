@@ -2070,8 +2070,9 @@ int hakios_mali_second(uint64_t *busy_ns, uint32_t *jobs, uint64_t *queued_ns, u
 /*
  * B1L-0503: what clock the G76 runs at, measured. pll_mhz() read an unmapped CMU_G3D (the 9810's address) and said 26.
  * The GPU counts its own clock cycles once told to (GPU_COMMAND 5, as kbase does for its timestamps); cycles over the time
- * it was busy is its clock while it works (it may be gated while idle). Read only besides that one command; the 9820's
- * CMU registers (cmucal-sfr.c: CMU_G3D 0x18400000, CMU_CMU 0x1a240000) are read once a minute for the record.
+ * it was busy is its clock while it works (it may be gated while idle). Read only besides that one command.
+ * B1L-0504: reading the 9820's CMU (CMU_G3D 0x18400000, CMU_CMU 0x1a240000) from here was an SError panic on 0503's
+ * first boot ("Unhandled implementation specific error" in b2l_gpu_clock); those reads are gone.
  * Off with b2l_gpu_clock=0.
  */
 static uint64_t
@@ -2092,15 +2093,12 @@ b2l_gpu_clock(uint64_t busy_abs)
 	static int on = -1;
 	static uint64_t last_cycles, last_abs;
 	static uint32_t calls;
-	static vm_offset_t g3d9820, cmu9820;
 	if (on < 0) {
 		uint32_t v = 1;
 		PE_parse_boot_argn("b2l_gpu_clock", &v, sizeof(v));
 		on = v != 0;
 		if (on) {
 			wr(mali, GPU_CMD, GPU_CMD_CYCLE_COUNT_START);
-			g3d9820 = ml_io_map(0x18400000UL, 0x2000);
-			cmu9820 = ml_io_map(0x1a240000UL, 0x2000);
 			last_cycles = b2l_cycles();
 			last_abs = mach_absolute_time();
 			say("mali: B1L-0503 clock: cycle counter started (%llu)\n", last_cycles);
@@ -2121,13 +2119,6 @@ b2l_gpu_clock(uint64_t busy_abs)
 	if (calls++ % 10 == 0) {
 		say("mali: B1L-0503 clock: %llu cycles in %llu ms (%u MHz over the wall clock), busy %llu ms (%u MHz while busy)\n",
 		    dc, wall_ns / 1000000, wall_mhz, busy_ns / 1000000, busy_mhz);
-	}
-	if (calls % 60 == 1 && g3d9820 && cmu9820) {
-		say("mali: B1L-0503 CMU 9820: G3D +100 %#x +108 %#x +120 %#x +128 %#x +140 %#x +148 %#x +1000 %#x +1800 %#x "
-		    "+1804 %#x +1808 %#x | CMU_CMU +140 %#x +1870 %#x\n",
-		    rd(g3d9820, 0x100), rd(g3d9820, 0x108), rd(g3d9820, 0x120), rd(g3d9820, 0x128), rd(g3d9820, 0x140),
-		    rd(g3d9820, 0x148), rd(g3d9820, 0x1000), rd(g3d9820, 0x1800), rd(g3d9820, 0x1804), rd(g3d9820, 0x1808),
-		    rd(cmu9820, 0x140), rd(cmu9820, 0x1870));
 	}
 	return busy_mhz ? busy_mhz : wall_mhz;
 }
