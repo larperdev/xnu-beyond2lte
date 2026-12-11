@@ -204,6 +204,17 @@ static void b2l_metal_publish(vfs_context_t ctx)
         snprintf(staging, sizeof(staging), "%.*s/.%s", (int)(slash - m27[i][1]), m27[i][1], slash + 1);
         e = b2l_gl_publish_one(src, m27[i][1], staging, ctx);
     }
+    /* 0505 showed the bundle gives no process a device without /var/local/mtl2-clients (HotMetal2.mm listed()), so
+     * backboardd fell back to the CPU renderer on both engines: backboardd only, as Scion starts. mtl2-env turns on
+     * the plug-in's console log (HOT_MTL2_CONSOLE=1) so the USB capture shows what each engine does. Kept as they
+     * are once written (b2l_apps_publish checks them); an edited file shows as error 22 and is left alone. */
+    {
+        static const unsigned char clients[] = "backboardd\n", env[] = "HOT_MTL2_CONSOLE=1\n";
+        int le = b2l_apps_directory("/private/var/local", ctx);
+        if (!le) le = b2l_apps_publish("/private/var/local/mtl2-clients", "/private/var/local/.mtl2-clients", clients, sizeof(clients) - 1, 0644, ctx);
+        if (!le) le = b2l_apps_publish("/private/var/local/mtl2-env", "/private/var/local/.mtl2-env", env, sizeof(env) - 1, 0644, ctx);
+        printf("B2L METAL: /var/local (iOS 27 bundle's switches) error=%d\n", le);
+    }
     { int de = b2l_open_directory("/b2l-dump", ctx); printf("B2L METAL: /b2l-dump error=%d\n", de); }   /* B1L-0086 */
     printf("B2L METAL: publication error=%d\n", e);
 }
