@@ -1153,6 +1153,10 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 		struct mali_wait waitseq;
 		struct mali_surface_seq sseq;
 		struct mali_import_host import;
+		/* 0507: Mesa 26's drm_panfrost_submit is 48 bytes (jm_ctx_handle + pad after requirements); the 40-byte
+		 * union refused every SUBMIT from mali-metal and PanVK (kIOReturnBadArgument). jm_ctx_handle 0 is the
+		 * default context, the only one HakiosMali has, so the extra words are only accepted. */
+		uint8_t raw[64];
 	} r;
 	size_t size = args->structureInputSize;
 	struct mali_buffer * b;
@@ -1303,9 +1307,15 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 			break;
 		}
 		if (memory->prepare() != kIOReturnSuccess) {
+			/* 0507: read-only pages (Metal's no-copy buffers over constant data) do not wire for writing:
+			 * again for the GPU's reads only */
 			memory->release();
-			ret = kIOReturnNoMemory;
-			break;
+			memory = IOMemoryDescriptor::withAddressRange(r.import.addr, r.import.size, kIODirectionOut, current_task());
+			if (memory == NULL || memory->prepare() != kIOReturnSuccess) {
+				OSSafeReleaseNULL(memory);
+				ret = kIOReturnNoMemory;
+				break;
+			}
 		}
 		b = newBuffer(memory, 0, r.import.size, &r.import.handle, PANFROST_BO_NOEXEC);
 		if (b == NULL) {
