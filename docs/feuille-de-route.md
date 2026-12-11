@@ -10,7 +10,7 @@ Les durées sont des estimations, à revoir à chaque mesure.
 |---|---|---|---|---|
 | 1 | GPU : vitesse et mémoire | fréquence réelle, fuite de backboardd, attentes du pilote | tout l'affichage en dépend | 2 à 5 jours |
 | 2 | GPU : rendu correct | icônes en contour, Safari sur GPU, Calendrier noir | même pilote, mêmes traces | 2 à 5 jours |
-| 3 | Pilote GPU au choix | pilote actuel ou pilote iOS 27 de Scion, par boot-arg | décidé par les mesures de 1 et 2 | 2 à 4 semaines |
+| 3 | Pilotes GPU iOS 27 | notre pilote natif mis à jour d'après Scion iOS 27, plus un pilote PanVK, au choix | remplace le pilote actuel | 3 à 5 semaines |
 | 4 | Lampe et vibreur dans iOS | lampe torche, haptique iOS 27 | pilotes noyau déjà là, il manque le lien à iOS | 2 à 4 jours |
 | 5 | Capteurs | rotation, accéléromètre, gyroscope, lumière, luminosité auto | un seul hub de capteurs (SSP) | 1 à 2 semaines |
 | 6 | Affichage | taille de l'interface (440 points), agrandissement par le DECON | indépendant, gros confort | 1 à 3 jours |
@@ -34,13 +34,27 @@ Les durées sont des estimations, à revoir à chaque mesure.
 - [ ] Safari sur GPU (`b2l_gpu_webkit`) : pages blanches ou pas, corriger le défaut.
 - [ ] Calendrier noir : trace du même genre sur MobileCal.
 
-## 3. Pilote GPU au choix (dans `ios-27`, pas de branche séparée)
+## 3. Pilotes GPU iOS 27 (dans `ios-27`, pas de branche séparée)
 
-- [ ] Décider d'après 1 et 2 : si notre pilote reste lent ou faux, passer au pilote iOS 27 de Scion.
-- [ ] Mesa 26.2.6 avec PanVK pour iOS, la couche entre Mesa et notre service Mali (comme leur `starbite-drm`).
-- [ ] metal2vulkan (Rust, leurs patchs) et leur couche Metal ; leur pilote natif `mali-metal` adapté du G72 au G76.
-- [ ] Un boot-arg choisit le pilote (actuel, Vulkan, natif) ; les deux jeux dans SYSTEM.
+Décision du propriétaire (11 décembre) : le pilote actuel (Gallium/panfrost, issu du pilote iOS 16.5 de Scion) n'est
+pas gardé tel quel. Deux pilotes, choisis par un boot-arg :
+
+- **Natif** : notre pilote mis à jour d'après le travail iOS 27 de Scion (`mali-metal`, Metal directement sur le
+  Mali, sans couche de traduction ; par défaut chez eux pour backboardd depuis le 10 décembre). Il vise le G72
+  (Bifrost v6) ; le S10 a un G76 (v7) : encodage des tâches, formats, tuiles à adapter.
+- **PanVK** : Metal sur Vulkan (metal2vulkan, leurs patchs) au-dessus de PanVK (Mesa 26.2.6), avec la couche entre
+  Mesa et notre service Mali (comme leur `starbite-drm`).
+
+- [ ] Relever ce que `mali-metal` attend du noyau (leur service Mali iOS 27) et l'écart avec notre HakiosMali.
+- [ ] Pilote natif : porter `mali-metal` sur le G76, le brancher à notre plug-in Metal, backboardd d'abord.
+- [ ] Pilote PanVK : Mesa 26.2.6 PanVK pour iOS, la couche vers HakiosMali, metal2vulkan.
+- [ ] Un boot-arg choisit le pilote (natif ou PanVK) ; les deux jeux dans SYSTEM ; repli sûr si un pilote échoue.
+- [ ] Mesures : fluidité, mémoire de backboardd, icônes, Safari, comparées entre les deux.
 - [ ] Licences : garder le code GPL/LGPL à part du code BSD.
+
+Conséquence pour les chantiers 1 et 2 : ce qui est noyau (fréquence du GPU, carte d'adresses) reste utile ; les
+corrections propres au pilote actuel (icônes, verrou, fuite côté pilote) ne valent que si elles se retrouvent dans
+le nouveau. Elles sont donc limitées au diagnostic, qui servira à vérifier les nouveaux pilotes.
 
 ## 4. Lampe et vibreur dans iOS
 
