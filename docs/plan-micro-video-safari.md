@@ -172,6 +172,8 @@ l'accumulateur (cible 0) aux pixels intérieurs et aux pixels de bord, avec le n
 
 ## À faire (liste du propriétaire, 11 décembre 2026)
 
+Regroupée en chantiers dans `docs/feuille-de-route.md`, qui fait foi pour l'ordre.
+
 Dans l'ordre où le propriétaire les a demandés ; les quatre premiers sont en cours (0503).
 
 1. **Vitesse du GPU** : la vraie fréquence du G76 (compteur de cycles, 0503), puis la corriger si elle est basse.
