@@ -269,7 +269,9 @@ public:
         setBatteryInstalled(true);
         setExternalConnected(w.external);
         setExternalChargeCapable(w.external);
-        setIsCharging(w.charging);
+        /* the charger's own state goes in and out of "charging" on the Mac's USB port (the phone draws more than it
+         * gives: -150 to -850 mA), and each start plays iOS's cable chime: on a cable counts as charging, unless full */
+        setIsCharging(w.external && !w.charged);
         put("FullyCharged", w.charged ? kOSBooleanTrue : kOSBooleanFalse);
         put("AppleRawExternalConnected", w.external ? kOSBooleanTrue : kOSBooleanFalse);
         setCurrentCapacity(w.percent);
