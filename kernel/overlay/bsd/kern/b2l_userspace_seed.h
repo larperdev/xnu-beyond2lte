@@ -181,6 +181,29 @@ static void b2l_metal_publish(vfs_context_t ctx)
         "/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle/." B2L_METAL_PLUGIN, ctx);
     if (!e) e = b2l_gl_publish_one(B2L_METAL_SET "/" B2L_METAL_PLUGIN "-Info.plist", "/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle/Info.plist",
         "/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle/.Info.plist", ctx);
+    /* the iOS 27 drivers (b2l_gpu=native|panvk, B2LMetalAccel.cpp): Scion's bundle with mali-metal and PanVK beside its
+     * frontend, and the two engines' on-phone tests */
+#define B2L_M27_BUNDLE "/System/Library/Extensions/" B2L_METAL27_PLUGIN ".bundle"
+    if (!e) e = b2l_apps_directory(B2L_M27_BUNDLE, ctx);
+    if (!e) e = b2l_apps_directory(B2L_M27_BUNDLE "/_CodeSignature", ctx);
+    if (!e) e = b2l_apps_directory("/usr/local/bin", ctx);
+    static const char *const m27[][2] = {
+        { "Info.plist", B2L_M27_BUNDLE "/Info.plist" },
+        { B2L_METAL27_PLUGIN, B2L_M27_BUNDLE "/" B2L_METAL27_PLUGIN },
+        { "libmali_metal.dylib", B2L_M27_BUNDLE "/libmali_metal.dylib" },
+        { "libvulkan_panfrost.dylib", B2L_M27_BUNDLE "/libvulkan_panfrost.dylib" },
+        { "CodeResources", B2L_M27_BUNDLE "/_CodeSignature/CodeResources" },
+        { "m2vtest", "/usr/local/bin/m2vtest" },
+        { "mmtest", "/usr/local/bin/mmtest" },
+    };
+    for (unsigned i = 0; !e && i < sizeof(m27) / sizeof(m27[0]); i++) {
+        char src[96], staging[160];
+        const char *slash = m27[i][1];
+        for (const char *c = m27[i][1]; *c; c++) if (*c == '/') slash = c;   /* its last '/' */
+        snprintf(src, sizeof(src), B2L_METAL27_SET "/%s", m27[i][0]);
+        snprintf(staging, sizeof(staging), "%.*s/.%s", (int)(slash - m27[i][1]), m27[i][1], slash + 1);
+        e = b2l_gl_publish_one(src, m27[i][1], staging, ctx);
+    }
     { int de = b2l_open_directory("/b2l-dump", ctx); printf("B2L METAL: /b2l-dump error=%d\n", de); }   /* B1L-0086 */
     printf("B2L METAL: publication error=%d\n", e);
 }

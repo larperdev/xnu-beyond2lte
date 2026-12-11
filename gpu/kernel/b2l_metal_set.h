@@ -9,4 +9,5 @@
 /* the iOS 27 drivers (b2l_gpu=native|panvk): Scion's frontend bundle; it runs mali-metal or PanVK per process */
 #define B2L_METAL27_PLUGIN "StarbiteMetal"
 #define B2L_METAL27_CLASS  "HotMTL2Device"
+#define B2L_METAL27_SET    "b2l-metal27-v1"  /* its SYSTEM directory (gpu/scion27/b2l/mk-panvk-b2l.sh's stage) */
 #endif
