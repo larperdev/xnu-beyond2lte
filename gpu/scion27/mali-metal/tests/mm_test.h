@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: MIT */
+/* mali-metal's host tests: a check counter, and the pandecode run they share. */
+#ifndef MM_TEST_H
+#define MM_TEST_H
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "mali_metal.h"
+
+extern unsigned mm_test_failures, mm_test_checks;
+
+#define CHECK(cond, ...)                                                                                       \
+   do {                                                                                                         \
+      mm_test_checks++;                                                                                         \
+      if (!(cond)) {                                                                                            \
+         mm_test_failures++;                                                                                    \
+         fprintf(stderr, "FAIL %s:%d: %s: ", __FILE__, __LINE__, #cond);                                       \
+         fprintf(stderr, __VA_ARGS__);                                                                          \
+         fputc('\n', stderr);                                                                                   \
+      }                                                                                                         \
+   } while (0)
+
+/* Mesa's pandecode over one job chain, in a child process (a bad pointer may crash it): every live buffer of the
+ * fake GPU mapped, the decode text in *text (malloc'd). True when the child exited cleanly and the text has none of
+ * pandecode's complaints ("XXX", "unknown memory", "Incomplete job", "invalid", "overrun"). */
+bool mm_test_decode(struct mm_fake_gpu *gpu, uint64_t jc, char **text);
+/* Prints the decode of a chain to stderr (MM_TEST_DUMP=1). */
+void mm_test_dump(const char *what, const char *text);
+
+struct NmbDevice;
+/* A frame through the ABI on a backend, its submission decoded from memory(device)'s buffers (tests/test_objects.c). */
+void mm_test_frame(const char *loader, struct mm_fake_gpu *(*memory)(struct NmbDevice *));
+
+void mm_test_encoder(void);
+void mm_test_objects(void);
+/* tests/test_queue.c: the queue's handler cases, each in a child of this program (its path) */
+extern const char *mm_test_self;
+void mm_test_queue(void);
+int mm_test_queue_child(int argc, char **argv);
+void mm_test_drm(void);
+void mm_test_replay(void);
+void mm_test_m3(void);
+void mm_test_compute(void);
+void mm_test_scratch(void);
+void mm_test_n5(void);
+void mm_test_n71(void);
+void mm_test_n8(void);
+void mm_test_n9(void);
+void mm_test_n10(void);
+void mm_test_n11(void);
+void mm_test_n11_xr(void);
+void mm_test_n12_planes(void);
+void mm_test_n13_ycbcr(void);
+void mm_test_p5(void);
+
+#endif
