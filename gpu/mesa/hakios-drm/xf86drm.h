@@ -73,6 +73,8 @@ int drmSyncobjTransfer(int fd, uint32_t dst_handle, uint64_t dst_point, uint32_t
  * (freedreno_bo.c, and panfrost's pan_kmod.h and pan_bo.c, are patched to call these).
  */
 void *hakios_drm_map(int fd, uint32_t handle, uint64_t size);
+/* mali-metal: the caller's own 16 KB pages as a buffer (HakiosMali 0x7b); 0, or -1 and errno */
+int starbite_drm_import_host(int fd, void *addr, uint64_t size, uint32_t *handle);
 void hakios_drm_unmap(int fd, uint32_t handle, void *address);
 
 /*

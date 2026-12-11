@@ -116,6 +116,7 @@ enum {
 	kPanfrostGetParam       = 0x44,
 	kPanfrostGetBOOffset    = 0x45,
 	kPanfrostMadvise        = 0x48,
+	kHakiosMaliImportHost   = 0x7b,         /* ours, as StarbiteMali's IMPORT_HOST: a client's own pages as a buffer */
 	kHakiosMaliSurfaceSeq   = 0x7c,         /* ours: a surface's last job, or "drawing, not yet sent" (struct mali_surface_seq) */
 	kHakiosMaliWait         = 0x7d,         /* ours: wait for a job by its number (struct mali_wait) */
 	kHakiosMaliSurface      = 0x7e,         /* ours, as HakiosGPU's: an IOSurface's memory as a buffer */
@@ -130,6 +131,13 @@ struct mali_surface {
 	uint32_t width, height, pixelFormat, planes;    /* and what they are */
 };
 #define kMaliDescribe           0xffffffffu
+
+/* kHakiosMaliImportHost (mali-metal's newBufferWithBytesNoCopy:): addr and size on 16 KB pages -> handle, va */
+struct mali_import_host {
+	uint64_t addr, size;
+	uint32_t handle, pad;
+	uint64_t va;
+};
 
 /* kHakiosMaliWait: job `seq` (what kPanfrostSubmit gave back in `jc`) done within timeout_ns, or kIOReturnTimeout */
 struct mali_wait {
@@ -216,6 +224,7 @@ struct mali_buffer {
 	uint32_t snapWrites;                    /* the surface's `writes` and `maliSeq` when copied */
 	uint64_t snapMali;
 	uint32_t flags;                         /* B1L-0478: PANFROST_BO_* it was made with (kept buffers match them) */
+	bool host;                              /* kHakiosMaliImportHost: a client's own pages, never kept for reuse */
 };
 
 static IOLock * gMaliLock;
@@ -673,7 +682,7 @@ keptTrim(struct mali_buffer * owner, bool all)
 void
 HakiosMaliUserClient::freeBuffer(struct mali_buffer * b)
 {
-	if (gMaliKeep && b->surface == NULL && !b->purged && b->size >= MALI_KEEP_MIN && b->size <= MALI_KEEP_BYTES / 2 &&
+	if (gMaliKeep && b->surface == NULL && !b->host && !b->purged && b->size >= MALI_KEEP_MIN && b->size <= MALI_KEEP_BYTES / 2 &&
 	    b->memory->getLength() >= b->size && b->memory->getRetainCount() == 1) {
 		/* B1L-0478: kept (M2); the oldest make way */
 		while (gMaliKeptBytes + b->size > MALI_KEEP_BYTES) {
@@ -1143,6 +1152,7 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 		struct mali_surface surface;
 		struct mali_wait waitseq;
 		struct mali_surface_seq sseq;
+		struct mali_import_host import;
 	} r;
 	size_t size = args->structureInputSize;
 	struct mali_buffer * b;
@@ -1283,6 +1293,32 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 	case kHakiosMaliSurface:
 		ret = surfaceBuffer(&r.surface);
 		break;
+	case kHakiosMaliImportHost: {
+		/* the client's pages, wired by prepare() for as long as the descriptor lives (its free() unwires them) */
+		IOMemoryDescriptor * memory = NULL;
+		if ((r.import.addr | r.import.size) & PAGE_MASK || r.import.size == 0 || r.import.size > MALI_BUFFER_MAX ||
+		    (memory = IOMemoryDescriptor::withAddressRange(r.import.addr, r.import.size, kIODirectionInOut,
+		    current_task())) == NULL) {
+			ret = kIOReturnBadArgument;
+			break;
+		}
+		if (memory->prepare() != kIOReturnSuccess) {
+			memory->release();
+			ret = kIOReturnNoMemory;
+			break;
+		}
+		b = newBuffer(memory, 0, r.import.size, &r.import.handle, PANFROST_BO_NOEXEC);
+		if (b == NULL) {
+			memory->release();
+			ret = kIOReturnNoMemory;
+			break;
+		}
+		b->memory = memory;
+		b->flags = PANFROST_BO_NOEXEC;
+		b->host = true;
+		r.import.va = b->address;
+		break;
+	}
 	case kHakiosMaliSurfaceSeq: {
 		MiniIOSurface * surface = MiniIOSurfaceCopy(r.sseq.surface);
 

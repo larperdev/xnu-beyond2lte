@@ -34,6 +34,7 @@
 #define HAKIOS_GPU_SURFACE     0x7e            /* the request that is not Linux's (both services) */
 #define HAKIOS_GPU_DESCRIBE    0xffffffffu     /* ... asked only what the buffer would be like */
 #define HAKIOS_MALI_WAIT       0x7d            /* HakiosMali's own: wait for a job by its number */
+#define HAKIOS_MALI_IMPORT     0x7b            /* HakiosMali's own, as StarbiteMali's IMPORT_HOST */
 
 /* The kernel's services, by the names of the Linux drivers they stand in for. */
 static const struct service {
@@ -681,3 +682,27 @@ NONE(drmSyncobjTimelineWait, __attribute__((unused)) int fd, __attribute__((unus
 NONE(drmSyncobjTransfer, __attribute__((unused)) int fd, __attribute__((unused)) uint32_t dst_handle,
     __attribute__((unused)) uint64_t dst_point, __attribute__((unused)) uint32_t src_handle,
     __attribute__((unused)) uint64_t src_point, __attribute__((unused)) uint32_t flags)
+
+/*
+ * mali-metal's newBufferWithBytesNoCopy: the caller's own pages (start and length on 16 KB) as a GPU buffer, by the
+ * name and arguments of Scion's starbite-drm. The pages stay wired until the buffer is closed (GEM_CLOSE).
+ */
+int
+starbite_drm_import_host(int fd, void *addr, uint64_t size, uint32_t *handle)
+{
+	struct {
+		uint64_t addr, size;
+		uint32_t handle, pad;
+		uint64_t va;
+	} request = { .addr = (uint64_t)(uintptr_t)addr, .size = size };
+	int error;
+
+	(void)fd;
+	error = opened == PANFROST ? call(HAKIOS_MALI_IMPORT, &request, sizeof(request)) : ENOSYS;
+	if (error != 0) {
+		errno = error;
+		return -1;
+	}
+	*handle = request.handle;
+	return 0;
+}
