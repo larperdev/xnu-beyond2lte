@@ -81,13 +81,15 @@ if [ -f $M/.scion-patches ]; then
 else
 	echo "mk-panvk27: WARNING: $M has no record of its patches (made before 9 December); if PATCHES changed since, rm -rf $M"
 fi
-rm -rf $M/src/starbite-drm && cp -R $SB/tools/ios27/mesa-ios/starbite-drm $M/src/starbite-drm && rm -rf $M/src/starbite-drm/test
+# B2L: SBDRM=<dir> puts another DRM shim in its place (gpu/scion27/b2l/mk-panvk-b2l.sh: ours, for HakiosMali)
+rm -rf $M/src/starbite-drm && cp -R ${SBDRM:-$SB/tools/ios27/mesa-ios/starbite-drm} $M/src/starbite-drm && rm -rf $M/src/starbite-drm/test
 HT=${HOST_TOOLS:-$B/build-clc-host}
 if [ -z "${HOST_TOOLS:-}" ]; then
 (
 	export PATH=/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/bison/bin:$W/venv/bin:/opt/homebrew/bin:$PATH
 	export PKG_CONFIG_PATH=$W/host/lib/pkgconfig:/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/llvm/lib/pkgconfig:/opt/homebrew/share/pkgconfig
 	unset DEVELOPER_DIR; export CC="/usr/bin/clang" CXX="/usr/bin/clang++" OBJC="/usr/bin/clang"
+	[ -z "${B2L_HOST_ENV:-}" ] || . "$B2L_HOST_ENV"   # B2L: our host tools environment (no Homebrew here)
 	[ -f build-clc-host/build.ninja ] || meson setup build-clc-host $M --buildtype=release $COMMON \
 		-Dvulkan-drivers=panfrost -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dprecomp-compiler=enabled \
 		-Dllvm=enabled -Dshared-llvm=enabled > meson-clc-host.log 2>&1 || { tail -30 meson-clc-host.log; exit 1; }
