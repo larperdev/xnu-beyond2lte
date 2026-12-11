@@ -1,0 +1,60 @@
+--- a/tools/ios27/metal2/NativeBridgeMetalFrontend.mm	2026-12-11 23:03:06
++++ b/tools/ios27/metal2/NativeBridgeMetalFrontend.mm	2026-12-11 23:04:19
+@@ -26,6 +26,21 @@
+ #include <vector>
+ #include <sys/mman.h>
+ #include <CommonCrypto/CommonDigest.h>
++
++#include <mach/mach.h>
++// B2L: our display shows a surface only once HakiosMali says the GPU is done with it (HakiosMaliDrawn, the surface's
++// maliSeq). The drivers import IOSurfaces as the caller's own pages (IMPORT_HOST), so SUBMIT cannot name the surface:
++// without this the panel could show a frame mid-draw (tile-sized rectangles, 0509). Pending from the commit until the
++// command buffer is finished (request 0x7c, struct mali_surface_seq).
++extern "C" {
++typedef unsigned int b2l_io_t;
++extern const unsigned int kIOMainPortDefault;
++CFMutableDictionaryRef IOServiceMatching(const char *);
++b2l_io_t IOServiceGetMatchingService(unsigned int, CFDictionaryRef);
++int IOServiceOpen(b2l_io_t, unsigned int, unsigned int, b2l_io_t *);
++int IOObjectRelease(b2l_io_t);
++int IOConnectCallStructMethod(b2l_io_t, unsigned int, const void *, size_t, void *, size_t *);
++}
+ #include <dlfcn.h>
+ #include <execinfo.h>
+ #include <mach/mach.h>
+@@ -245,6 +260,15 @@
+ static std::vector<NativeSurfaceEntry> gNativeSurfaceCache;
+ static size_t gNativeSurfaceCacheBytes=0;
+ static std::mutex gSurfaceImportLock;
++static void b2lSurfaceSeq(NSSet *textures,uint64_t seq){
++ static b2l_io_t connection;static dispatch_once_t once;
++ dispatch_once(&once,^{b2l_io_t s=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("HakiosMali"));
++  if(s){if(IOServiceOpen(s,mach_task_self(),0,&connection)!=0)connection=0;IOObjectRelease(s);}});
++ if(!connection)return;
++ for(NBTexture *t in textures){if(!t.surface)continue;
++  struct{uint32_t surface,pad;uint64_t seq;}r={IOSurfaceGetID(t.surface),0,seq};size_t out=sizeof r;
++  (void)IOConnectCallStructMethod(connection,0x7c,&r,sizeof r,&r,&out);}
++}
+ static NBBuffer *surfaceBuffer(IOSurfaceRef surface,void *base,size_t bytes) {
+  struct Key {uint64_t identity,address,bytes;};
+  const Key value={IOSurfaceGetID(surface),(uintptr_t)base,bytes};
+@@ -1814,6 +1838,10 @@
+ // After completion (or a refusal): invalidate the CPU's view of GPU-written imported surfaces, then completed handlers, once.
+ - (void)finish {
+  if(!self.failedLocally)flushSurfaces(_writtenSurfaces,true);
++ b2lSurfaceSeq(_writtenSurfaces,0);   // B2L: done (or refused): the display may show it
++ // B2L (0508: CoreAnimation logged 48 failed command buffers with an empty error): the driver's own words, the first 40
++ if(!self.failedLocally&&nmb_command_buffer_status(_handle)==(uint64_t)MTLCommandBufferStatusError){static std::atomic<int> said{0};
++  if(said++<40){char text[512]={};nmb_command_buffer_error(_handle,text,sizeof text);NBLOG(@"native-metal: B2L command buffer failed: '%s' (%@)",text,self.label);}}
+  // Actual GPU completion (or a local refusal that never submitted) is the
+  // release point. A retained completed command must not pin every old frame.
+  if(_lazyTextures.count){NSArray *lazy=[_lazyTextures allObjects];[_lazyTextures removeAllObjects];[NBTexture lazySurfacesDone:lazy];}[_surfaces removeAllObjects];[_writtenSurfaces removeAllObjects];[_resourceOwners removeAllObjects];
+@@ -1852,6 +1880,8 @@
+  @synchronized(gInFlight){[gInFlight addObject:self];}
+  if(!self.encodeFailure) {
+   flushSurfaces(_surfaces);
++  b2lSurfaceSeq(_writtenSurfaces,~0ull);   // B2L: the display waits from here
++
+   // Completion owns this reference; the runtime orders the non-owning scheduled callback before it.
+   void *context=(__bridge_retained void *)self;
+   if(nmb_command_buffer_on_completed(_handle,completed,context) &&
