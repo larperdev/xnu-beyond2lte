@@ -212,6 +212,10 @@ static void b2l_metal_publish(vfs_context_t ctx)
         static const unsigned char clients[] = "backboardd\n", env[] = "HOT_MTL2_CONSOLE=1\n";
         int le = b2l_apps_directory("/private/var/local", ctx);
         if (!le) le = b2l_apps_publish("/private/var/local/mtl2-clients", "/private/var/local/.mtl2-clients", clients, sizeof(clients) - 1, 0644, ctx);
+        /* 0506: backboardd runs as mobile (501); its shader cache and mali-metal's launch marker need these two
+         * writable (1777, as /tmp), or both engines refuse the device (PermissionDenied) */
+        if (!le) le = b2l_open_directory("/private/var/local/m2v-cache", ctx);
+        if (!le) le = b2l_open_directory("/private/var/local/mtl2-native-refused", ctx);
         if (!le) le = b2l_apps_publish("/private/var/local/mtl2-env", "/private/var/local/.mtl2-env", env, sizeof(env) - 1, 0644, ctx);
         printf("B2L METAL: /var/local (iOS 27 bundle's switches) error=%d\n", le);
     }
