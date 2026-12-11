@@ -42,6 +42,22 @@ Le choix du moteur se fait par processus (`/private/var/local/mtl2-native`), ave
       plug-in ; backboardd en natif ; repli et marqueurs.
 - [ ] N5. SpringBoard puis les apps en natif ; mesures (fluidité, mémoire de backboardd, icônes, Safari).
 
+### Comment le natif tourne sans PanVK au début
+
+Chez Scion, le frontal appelle l'ABI `nmb_*` par une table (`gen-native-dispatch.py`) qui commence sur le pont
+PanVK ; `libmali_metal.dylib` la remplace pour les processus listés dans `/var/local/mtl2-native`, et un refus ou un
+travail GPU en échec renvoie le processus au pont au lancement suivant (marqueur `mtl2-native-refused`). Sans le pont
+(Rust, PanVK, pas encore là), notre repli est l'ancien pilote : notre chargeur `b2l_metal_plugin.m` choisit par
+processus entre l'ancien `hakiosmetal` et le nouveau frontal + `libmali_metal`, avec le même marqueur. Le pont reste
+une table de refus tant que PanVK n'est pas là.
+
+### Fait
+
+- 71b7896 : `IMPORT_HOST` dans HakiosMali (requête 0x7b, même structure que StarbiteMali) et
+  `starbite_drm_import_host()` dans `hakios-drm`. Le reste de ce que `mali-metal` appelle (`drmOpenWithType`,
+  `drmIoctl` Panfrost, sync objects sur numéros de travaux, `drmCloseBufferHandle`) existait déjà. Une différence :
+  chez nous l'adresse d'un tampon vient de `hakios_drm_map()`, pas du champ `offset` de MMAP_BO.
+
 ### PanVK ensuite
 
 - [ ] P1. Rust (cible `aarch64-apple-ios`), metal2vulkan à la révision de Scion et leurs patchs ; le pont.
