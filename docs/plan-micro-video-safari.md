@@ -169,3 +169,25 @@ l'accumulateur (cible 0) aux pixels intérieurs et aux pixels de bord, avec le n
   The time "in the kernel" is mostly waiting for the GPU and the panel, not kernel work.
 - Memory: backboardd's footprint 1491 MB (1036 MB of its own memory, 264 MB of GPU buffers); Scion measures
   about 250 MB for backboardd on its bridge. To find: what grows.
+
+## À faire (liste du propriétaire, 11 décembre 2026)
+
+Dans l'ordre où le propriétaire les a demandés ; les quatre premiers sont en cours (0503).
+
+1. **Vitesse du GPU** : la vraie fréquence du G76 (compteur de cycles, 0503), puis la corriger si elle est basse.
+2. **Icônes en contour** (symboles SF : Centre de contrôle, Calculatrice) : trace complète des dessins (0503).
+3. **Mémoire de backboardd** : environ 250 Mo au démarrage, 2 Go après une session ; trouver ce qui grossit (0503).
+4. **Météo** : plus de refus d'adresse GPU depuis 0495 ; les données exigent une signature FairPlay (HakiOS :
+   pas contournable). Vérifier ce que fait l'app maintenant.
+5. **Lampe torche dans iOS** : le noyau sait l'allumer (S2MPB02, B1L-0356) ; il faut `/dev/hakios-torch` et, dans
+   `cameracaptured` (service `com.apple.coremedia.flashlight` sous iOS 27), un appareil qui transmet le niveau au
+   noyau (modèle : `inject_media.c` de Scion pour iOS 16).
+6. **Haptique dans iOS 27** : le pilote du moteur marche, l'« Actuator » du plug-in audio est vu par iOS 27 mais
+   jamais démarré. Trouver le chemin qu'iOS 27 utilise (Scion : « not started » sous iOS 27).
+7. **Pilote GPU au choix dans `ios-27`** (pas de branche séparée) : garder le pilote actuel (Gallium/panfrost, issu
+   du pilote iOS 16.5 de Scion) et ajouter le pilote iOS 27 de Scion (Metal sur Vulkan/PanVK, et leur pilote Metal
+   natif `mali-metal`), choisi par un boot-arg. Leur pilote natif vise le G72 (Bifrost v6), le S10 a un G76 (v7).
+8. **Modem** : carte SIM, appels, données mobiles (modem Shannon du 9820 ; Scion a `shannon`/`cell` pour le S9).
+9. **Capteurs** : rotation de l'écran, gyroscope, accéléromètre (hub de capteurs SSP ; Scion a `ssp` pour le S9).
+10. **Luminosité automatique** : capteur de lumière ambiante (par le même hub SSP), relié à la luminosité d'iOS.
+11. Ensuite : taille de l'interface (440 points), micro (étapes 3 à 6), décodage vidéo matériel.
