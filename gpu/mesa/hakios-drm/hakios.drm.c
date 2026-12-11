@@ -34,6 +34,7 @@
 #define HAKIOS_GPU_SURFACE     0x7e            /* the request that is not Linux's (both services) */
 #define HAKIOS_GPU_DESCRIBE    0xffffffffu     /* ... asked only what the buffer would be like */
 #define HAKIOS_MALI_WAIT       0x7d            /* HakiosMali's own: wait for a job by its number */
+#define HAKIOS_MALI_CACHE_CLEAN 0x7a           /* HakiosMali's own: clean a range of our pages in one call */
 #define HAKIOS_MALI_IMPORT     0x7b            /* HakiosMali's own, as StarbiteMali's IMPORT_HOST */
 
 /* The kernel's services, by the names of the Linux drivers they stand in for. */
@@ -705,4 +706,18 @@ starbite_drm_import_host(int fd, void *addr, uint64_t size, uint32_t *handle)
 	}
 	*handle = request.handle;
 	return 0;
+}
+
+/*
+ * A range of this process's memory cleaned and invalidated to the point of coherency by the kernel, in one call: this
+ * kernel traps EL0's DC CIVAC (SCTLR.UCI 0), so a loop over the lines here costs a trap a line (0510: 23 MB a frame).
+ */
+int
+hakios_drm_cache_clean(const void *address, uint64_t size)
+{
+	struct {
+		uint64_t addr, size;
+	} request = { (uint64_t)(uintptr_t)address, size };
+
+	return size == 0 ? 0 : call(HAKIOS_MALI_CACHE_CLEAN, &request, sizeof(request));
 }

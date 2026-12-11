@@ -89,6 +89,10 @@ bool hakios_mali_unmap_later(uint64_t gpu, uint64_t size, uint64_t seq, void * c
 void HakiosMaliStart(void);
 void MiniIOMobileFramebufferShow(const uint8_t * pixels, uint32_t width, uint32_t height, uint32_t rowBytes);
 void FlushPoC_DcacheRegion(vm_offset_t va, size_t length);      /* osfmk/arm64/caches_asm.s */
+vm_offset_t phystokv(uint64_t pa);                             /* kCacheClean (0x7a) */
+boolean_t pmap_valid_address(uint64_t addr);
+ppnum_t pmap_find_phys(pmap_t map, addr64_t va);
+pmap_t get_task_pmap(task_t task);
 
 /* what programs have done with the GPU so far, for drivers/gpu/hakios.mali.c to repeat in the log */
 uint32_t gMaliClients, gMaliBuffers, gMaliSubmits, gMaliFailed, gMaliShown;
@@ -116,6 +120,7 @@ enum {
 	kPanfrostGetParam       = 0x44,
 	kPanfrostGetBOOffset    = 0x45,
 	kPanfrostMadvise        = 0x48,
+	kHakiosMaliCacheClean   = 0x7a,         /* ours: clean and invalidate a range of the caller's pages (struct mali_cache_clean) */
 	kHakiosMaliImportHost   = 0x7b,         /* ours, as StarbiteMali's IMPORT_HOST: a client's own pages as a buffer */
 	kHakiosMaliSurfaceSeq   = 0x7c,         /* ours: a surface's last job, or "drawing, not yet sent" (struct mali_surface_seq) */
 	kHakiosMaliWait         = 0x7d,         /* ours: wait for a job by its number (struct mali_wait) */
@@ -152,6 +157,13 @@ struct mali_surface_seq {
 	uint64_t seq;
 };
 #define MALI_SEQ_PENDING        (~0ull)
+
+/* kHakiosMaliCacheClean: the caller's range, cleaned to the point of coherency here in one call. EL0's own DC CIVAC traps
+ * on this kernel (SCTLR.UCI 0, for the Exynos' IC IVAU): mali-metal's line-by-line clean of 23 MB was 370,000 traps,
+ * 0.3 to 5 s a frame (0510). Pages not mapped, or not the kernel's memory, are skipped. */
+struct mali_cache_clean {
+	uint64_t addr, size;
+};
 
 struct mali_show {
 	uint64_t pixels;
@@ -1153,6 +1165,7 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 		struct mali_wait waitseq;
 		struct mali_surface_seq sseq;
 		struct mali_import_host import;
+		struct mali_cache_clean clean;
 		/* 0507: Mesa 26's drm_panfrost_submit is 48 bytes (jm_ctx_handle + pad after requirements); the 40-byte
 		 * union refused every SUBMIT from mali-metal and PanVK (kIOReturnBadArgument). jm_ctx_handle 0 is the
 		 * default context, the only one HakiosMali has, so the extra words are only accepted. */
@@ -1219,6 +1232,27 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 			IOLog("B2L MALI: B1L-0478 fairness: %llu submits waited for their previous job, %llu ms in all\n",
 			    gMaliFairWaits, gMaliFairWaitedUs / 1000);
 		}
+	}
+	/* B2L: the cache clean, outside the lock (23 MB is a few ms of other clients' time) */
+	if (selector == kHakiosMaliCacheClean) {
+		pmap_t pmap = get_task_pmap(current_task());
+		uint64_t at = r.clean.addr, end = r.clean.addr + r.clean.size;
+
+		if (r.clean.size == 0 || end < at || r.clean.size > (1ull << 30) || pmap == NULL) {
+			return kIOReturnBadArgument;
+		}
+		while (at < end) {
+			uint64_t next = (at & ~(uint64_t)PAGE_MASK) + PAGE_SIZE;
+			uint64_t len = (next < end ? next : end) - at;
+			ppnum_t pn = pmap_find_phys(pmap, (addr64_t)at);
+			uint64_t pa = pn != 0 ? ((uint64_t)ptoa(pn) | (at & PAGE_MASK)) : 0;
+
+			if (pa != 0 && pmap_valid_address(pa)) {
+				FlushPoC_DcacheRegion(phystokv(pa), (size_t)len);
+			}
+			at += len;
+		}
+		return kIOReturnSuccess;
 	}
 	IOLockLock(gMaliLock);
 	if (fRequests++ < 4) {                  /* B2L: 4, not 32: every line also lands on the boot console */

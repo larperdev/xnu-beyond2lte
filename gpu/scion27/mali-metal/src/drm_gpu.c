@@ -266,15 +266,23 @@ mm_b2l_import_surface(uint32_t id, const void *base)
    return 0;
 }
 
+static void
+b2l_cache_clean(const void *cpu, uint64_t size)
+{
+   (void)hakios_drm_cache_clean(cpu, size);
+}
+
 static bool
 drm_bo_import_surface(struct mm_drm_gpu *g, void *cpu, uint64_t size, uint32_t id, uintptr_t base, const char *name,
                       struct mm_bo *out)
 {
    struct starbite_drm_surface s = {.surface = id};
-   if ((uintptr_t)cpu < base || starbite_drm_surface(g->fd, &s) != 0)
+   /* the description (size, where the pixels start), then the buffer itself (the shim's drmPrimeFDToHandle: 0x7e) */
+   if (starbite_drm_surface(g->fd, &s) != 0 || drmPrimeFDToHandle(g->fd, (int)id, &s.handle) != 0)
       return false;
-   const uint64_t at = s.offset + ((uintptr_t)cpu - base);
-   if (at + size > s.size)
+   /* the frontend's start is the surface's base rounded down to a page: it may lie before the pixels */
+   const int64_t at = (int64_t)s.offset + ((int64_t)(uintptr_t)cpu - (int64_t)base);
+   if (at < 0 || (uint64_t)at + size > s.size)
       return false;
    struct mm_drm_bo bo = {.handle = s.handle, .cpu = cpu, .size = size, .refs = 1, .kind = MM_BO_KIND_IMPORT};
    struct drm_panfrost_get_bo_offset o = {.handle = bo.handle};
@@ -562,6 +570,8 @@ mm_drm_gpu_open(void)
    }
    pthread_mutex_init(&g->lock, NULL);
    g->fd = drmOpenWithType("panfrost", NULL, DRM_NODE_RENDER);
+   /* B2L: our kernel traps EL0 cache maintenance; one call a range instead of a trap a line */
+   mm_cache_clean_hook = b2l_cache_clean;
    if (g->fd < 0) {
       mm_set_error("mali-metal: no Panfrost device (starbite-drm): %s", strerror(errno));
       pthread_mutex_destroy(&g->lock);

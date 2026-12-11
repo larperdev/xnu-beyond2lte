@@ -1,5 +1,5 @@
 --- a/tools/ios27/metal2/NativeBridgeMetalFrontend.mm	2026-12-11 23:03:06
-+++ b/tools/ios27/metal2/NativeBridgeMetalFrontend.mm	2026-12-11 23:24:11
++++ b/tools/ios27/metal2/NativeBridgeMetalFrontend.mm	2026-12-11 23:40:00
 @@ -26,6 +26,21 @@
  #include <vector>
  #include <sys/mman.h>
@@ -61,7 +61,7 @@
   NmbBuffer *handle=nmb_buffer_new_no_copy(gDevice,base,bytes,MTLResourceStorageModeShared);
 + if(b2lAsk){const bool k=handle && nmd_b2l_import_surface(0,nullptr);nmd_b2l_import_surface(0,nullptr);
 +  std::lock_guard<std::mutex> lock(gB2LKernelSurfacesLock);if(k)gB2LKernelSurfaces.insert(value.identity);else gB2LKernelSurfaces.erase(value.identity);
-+  static std::atomic<int> said{0};if(said++<3)NBLOG(@"native-metal: B2L surface %u imported %s",value.identity,k?"through the kernel (0x7e)":"as the caller's pages");}
++  static std::atomic<int> said{0};if(said++<6){char t[128];snprintf(t,sizeof t,"native-metal: B2L surface %u imported %s",value.identity,k?"through the kernel (0x7e)":"as the caller's pages");sm2_logs(t);}}
   if(!handle){NBLOG(@"native-metal: surface import refused: %@",lastError());return nil;}
   NBBuffer *buffer=[NBBuffer new];buffer.handle=handle;buffer.options=MTLResourceStorageModeShared;
   buffer.surfaceOwner=(IOSurfaceRef)CFRetain(surface);

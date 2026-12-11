@@ -92,5 +92,7 @@ struct hakios_drm_surface {
 	uint32_t width, height, pixel_format, planes;   /* and what they are */
 };
 int hakios_drm_surface(int fd, struct hakios_drm_surface *surface);
+/* this process's range [address, address + size) cleaned and invalidated by the kernel: 0 or an errno */
+int hakios_drm_cache_clean(const void *address, uint64_t size);
 
 #endif
