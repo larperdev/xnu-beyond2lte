@@ -68,6 +68,16 @@ une table de refus tant que PanVK n'est pas là.
 
 - [ ] R1. Quand le natif et PanVK tiennent : retirer `hakiosmetal_air.m`, `gpu/mesa/air` et Mesa 25.0.7 du plug-in.
 
+## Mesures de 0504 (11 décembre, ancien pilote)
+
+- **Fréquence du GPU** : 650 MHz, mesurée par son compteur de cycles (662 M cycles par 1 018 ms, stable), près du
+  maximum du G76 sur le 9820. Le GPU n'est pas lent ; il est occupé 0 à 130 ms par seconde. La lenteur est du côté
+  processeur (pilote). (La mesure « MHz pendant l'occupation » est fausse : le compteur tourne tant que le GPU est
+  alimenté, pas seulement pendant les travaux.)
+- **Mémoire de backboardd** : de 116 Mo à 1 264 Mo en une minute de capture ; malloc 1 056 Mo en 2,2 millions de
+  blocs, alors que les objets GPU vivants sont peu nombreux (3 tampons, 3 textures, 20 command buffers, 95
+  pipelines). La fuite est dans le code processeur de l'ancien pilote (Mesa/Gallium), que le pilote natif remplace.
+
 ## Ce qui reste du pilote actuel
 
 Le noyau (HakiosMali, carte d'adresses GPU, fréquence) sert aux deux moteurs. Les sondes de 0499-0503 (icônes,
