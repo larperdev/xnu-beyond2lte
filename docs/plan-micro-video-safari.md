@@ -190,4 +190,8 @@ Dans l'ordre où le propriétaire les a demandés ; les quatre premiers sont en 
 8. **Modem** : carte SIM, appels, données mobiles (modem Shannon du 9820 ; Scion a `shannon`/`cell` pour le S9).
 9. **Capteurs** : rotation de l'écran, gyroscope, accéléromètre (hub de capteurs SSP ; Scion a `ssp` pour le S9).
 10. **Luminosité automatique** : capteur de lumière ambiante (par le même hub SSP), relié à la luminosité d'iOS.
-11. Ensuite : taille de l'interface (440 points), micro (étapes 3 à 6), décodage vidéo matériel.
+11. **Appareil photo** : la caméra entière (capteurs arrière et avant, ISP, aperçu et photos dans iOS). Scion a un
+    pilote pour le S9 (`exynos_camera*`, `camera_device.c`, `camera27.c` dans `cameracaptured`) ; les capteurs du S10
+    sont différents, à relever dans le device tree de Samsung. La lampe torche (point 5) pourra passer par le même
+    appareil.
+12. Ensuite : taille de l'interface (440 points), micro (étapes 3 à 6), décodage vidéo matériel.
