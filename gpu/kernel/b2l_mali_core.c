@@ -541,6 +541,9 @@ pause_us(uint32_t us)
 #define IRQ_RESET_COMPLETED (1u << 8)
 #define GPU_CMD_SOFT_RESET  1u
 #define GPU_CMD_HARD_RESET  2u
+#define GPU_CMD_CYCLE_COUNT_START 5u   /* B1L-0503: the GPU's own clock counter, to measure its clock */
+#define CYCLE_COUNT_LO      0x090
+#define CYCLE_COUNT_HI      0x094
 #define GPU_JM_CONFIG       0xf00
 #define GPU_SHADER_CONFIG   0xf04
 #define GPU_TILER_CONFIG    0xf08
@@ -2064,6 +2067,71 @@ gov_window(uint64_t now, uint64_t busy)
 int hakios_mali_second(uint64_t *busy_ns, uint32_t *jobs, uint64_t *queued_ns, uint32_t *mhz, uint32_t *switches,
     int32_t *g3d_mc);
 
+/*
+ * B1L-0503: what clock the G76 runs at, measured. pll_mhz() read an unmapped CMU_G3D (the 9810's address) and said 26.
+ * The GPU counts its own clock cycles once told to (GPU_COMMAND 5, as kbase does for its timestamps); cycles over the time
+ * it was busy is its clock while it works (it may be gated while idle). Read only besides that one command; the 9820's
+ * CMU registers (cmucal-sfr.c: CMU_G3D 0x18400000, CMU_CMU 0x1a240000) are read once a minute for the record.
+ * Off with b2l_gpu_clock=0.
+ */
+static uint64_t
+b2l_cycles(void)
+{
+	uint32_t hi, lo, hi2;
+	do {
+		hi = rd(mali, CYCLE_COUNT_HI);
+		lo = rd(mali, CYCLE_COUNT_LO);
+		hi2 = rd(mali, CYCLE_COUNT_HI);
+	} while (hi != hi2);
+	return ((uint64_t)hi << 32) | lo;
+}
+
+static uint32_t
+b2l_gpu_clock(uint64_t busy_abs)
+{
+	static int on = -1;
+	static uint64_t last_cycles, last_abs;
+	static uint32_t calls;
+	static vm_offset_t g3d9820, cmu9820;
+	if (on < 0) {
+		uint32_t v = 1;
+		PE_parse_boot_argn("b2l_gpu_clock", &v, sizeof(v));
+		on = v != 0;
+		if (on) {
+			wr(mali, GPU_CMD, GPU_CMD_CYCLE_COUNT_START);
+			g3d9820 = ml_io_map(0x18400000UL, 0x2000);
+			cmu9820 = ml_io_map(0x1a240000UL, 0x2000);
+			last_cycles = b2l_cycles();
+			last_abs = mach_absolute_time();
+			say("mali: B1L-0503 clock: cycle counter started (%llu)\n", last_cycles);
+			return 0;
+		}
+	}
+	if (!on) {
+		return 0;
+	}
+	uint64_t c = b2l_cycles(), now = mach_absolute_time(), wall_ns = 0, busy_ns = 0;
+	absolutetime_to_nanoseconds(now - last_abs, &wall_ns);
+	absolutetime_to_nanoseconds(busy_abs, &busy_ns);
+	uint64_t dc = c - last_cycles;
+	last_cycles = c;
+	last_abs = now;
+	uint32_t busy_mhz = busy_ns ? (uint32_t)(dc * 1000 / busy_ns) : 0;
+	uint32_t wall_mhz = wall_ns ? (uint32_t)(dc * 1000 / wall_ns) : 0;
+	if (calls++ % 10 == 0) {
+		say("mali: B1L-0503 clock: %llu cycles in %llu ms (%u MHz over the wall clock), busy %llu ms (%u MHz while busy)\n",
+		    dc, wall_ns / 1000000, wall_mhz, busy_ns / 1000000, busy_mhz);
+	}
+	if (calls % 60 == 1 && g3d9820 && cmu9820) {
+		say("mali: B1L-0503 CMU 9820: G3D +100 %#x +108 %#x +120 %#x +128 %#x +140 %#x +148 %#x +1000 %#x +1800 %#x "
+		    "+1804 %#x +1808 %#x | CMU_CMU +140 %#x +1870 %#x\n",
+		    rd(g3d9820, 0x100), rd(g3d9820, 0x108), rd(g3d9820, 0x120), rd(g3d9820, 0x128), rd(g3d9820, 0x140),
+		    rd(g3d9820, 0x148), rd(g3d9820, 0x1000), rd(g3d9820, 0x1800), rd(g3d9820, 0x1804), rd(g3d9820, 0x1808),
+		    rd(cmu9820, 0x140), rd(cmu9820, 0x1870));
+	}
+	return busy_mhz ? busy_mhz : wall_mhz;
+}
+
 int
 hakios_mali_second(uint64_t *busy_ns, uint32_t *jobs, uint64_t *queued_ns, uint32_t *mhz, uint32_t *switches,
     int32_t *g3d_mc)
@@ -2082,7 +2150,7 @@ hakios_mali_second(uint64_t *busy_ns, uint32_t *jobs, uint64_t *queued_ns, uint3
 	lck_mtx_unlock(&mali_queue_lock);
 	absolutetime_to_nanoseconds(busy, busy_ns);
 	absolutetime_to_nanoseconds(queued, queued_ns);
-	*mhz = pll_mhz();
+	*mhz = b2l_gpu_clock(busy);
 	*switches = gov_on ? gov_switches : 0;
 	*g3d_mc = hakios_exynos_tmu_zone_mc(2);
 	return gov_on ? 2 : 1;
