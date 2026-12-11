@@ -1052,6 +1052,21 @@ mm_lower_tex_queries(nir_shader *nir, const char *entry, int *table, uint32_t *t
    return true;
 }
 
+
+#include <mach/mach.h>
+/* B2L: this thread's user and kernel CPU time in ms (the kernel's share is the trapped instructions' cost) */
+static void
+b2l_thread_times(double *user, double *sys)
+{
+   thread_basic_info_data_t info;
+   mach_msg_type_number_t n = THREAD_BASIC_INFO_COUNT;
+   mach_port_t t = mach_thread_self();
+   if (thread_info(t, THREAD_BASIC_INFO, (thread_info_t)&info, &n) == KERN_SUCCESS) {
+      *user = info.user_time.seconds * 1e3 + info.user_time.microseconds / 1e3;
+      *sys = info.system_time.seconds * 1e3 + info.system_time.microseconds / 1e3;
+   }
+   mach_port_deallocate(mach_task_self(), t);
+}
 bool
 mm_compile_air(struct mm_device *dev, const struct mm_air_function *fn, const struct mm_air_function *vs_fn,
                const struct pan_varying_layout *vs_layout, struct pan_varying_layout *vs_layout_out,
@@ -1114,6 +1129,9 @@ mm_compile_air(struct mm_device *dev, const struct mm_air_function *fn, const st
    memset(out, 0, sizeof(*out));
    memset(&layout, 0, sizeof(layout));
 
+   const uint64_t b2l_t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);   /* B2L: where a pipeline's time goes */
+   double b2l_user0 = 0, b2l_sys0 = 0;
+   b2l_thread_times(&b2l_user0, &b2l_sys0);
    bool hit = mm_cache_load(dev, key, &out->info, &layout, &binary);
    if (hit && !mm_cache_only) {
       /* P7: an entry from before the extents (P6 and earlier) of a function that reads a constant buffer through a
@@ -1295,6 +1313,18 @@ mm_compile_air(struct mm_device *dev, const struct mm_air_function *fn, const st
       ralloc_free(ctx);
       mm_cache_store(dev, key, &out->info, &layout, &binary);
       dev->air_compiles++;
+      {
+         /* B2L: each real compile (a cache miss), its time and size, to find the 1-3 s frames */
+         static unsigned b2l_said;
+         const double ms = (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - b2l_t0) / 1e6;
+         double user = 0, sys = 0;
+         b2l_thread_times(&user, &sys);
+         if (b2l_said++ < 200)
+            mm_log("mali-metal: B2L compiled %s %s in %.0f ms (this thread: %.0f ms user, %.0f ms in the kernel; "
+                   "bitcode %zu B, code %u B; %u compiles, %u cache hits)",
+                   stage == MESA_SHADER_VERTEX ? "vertex" : "fragment", fn->entry, ms, user - b2l_user0, sys - b2l_sys0,
+                   (size_t)fn->size, (unsigned)binary.size, dev->air_compiles, dev->cache_hits);
+      }
       goto compiled;
    fail_ctx:
       ralloc_free(ctx);
