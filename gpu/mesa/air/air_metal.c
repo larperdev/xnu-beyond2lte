@@ -4966,6 +4966,7 @@ rwa_module_argbufs(struct rwa_device *device, const void *bitcode, size_t size,
 struct rwa_depth_stencil {
    struct rwa_device *device;
    void *cso;
+   struct rwa_depth_stencil_state st;   /* B1L-0503: kept for the draw trace */
 };
 
 /* MTLCompareFunction, spelled out so a refusal names what the caller passed. */
@@ -5136,6 +5137,7 @@ rwa_depth_stencil_create(struct rwa_device *device,
       return NULL;
    }
    ds->device = device;
+   ds->st = *state;
    ds->cso = device->pipe->create_depth_stencil_alpha_state(device->pipe, &dsa);
    if (!ds->cso) {
       say(why, why_size, "%s would not make a depth/stencil state of %s%s",
@@ -7982,6 +7984,51 @@ rwa_render_draw(struct rwa_render *render, const struct rwa_draw *draw,
          .count = draw->vertex_count,
          .index_bias = index_size ? draw->base_vertex : 0,
       };
+      /* B1L-0503: every draw of one process (b2l_trace=NAME, Calculator unless said; b2l_trace=0 off), 400 lines */
+      {
+         static int tr = -1, trn;
+         static char trname[32] = "Calculator";
+         if (tr < 0) {
+            char args[1024] = "";
+            size_t len = sizeof(args) - 1;
+            (void)sysctlbyname("kern.bootargs", args, &len, NULL, 0);
+            const char *a = strstr(args, "b2l_trace=");
+            if (a) {
+               snprintf(trname, sizeof(trname), "%.*s", (int)strcspn(a + 10, " "), a + 10);
+            }
+            tr = strcmp(trname, "0") != 0 && getprogname() && strcmp(getprogname(), trname) == 0;
+         }
+         if (tr && trn < 400) {
+            char l[400];
+            int k = snprintf(l, sizeof(l), "B2L TRACE: %s %d %s + %s prim %u v %u+%u inst %u idx %s c%u",
+                             trname, trn, render->vinfo.entry_point ? render->vinfo.entry_point : "(generated)",
+                             render->finfo.entry_point ? render->finfo.entry_point : "(none)", draw->primitive,
+                             draw->vertex_start, draw->vertex_count, draw->instance_count,
+                             draw->index_buffer ? "yes" : "no", draw->color_count);
+            for (unsigned i = 0; i < draw->color_count && i < 4 && k < (int)sizeof(l) - 40; i++)
+               k += snprintf(l + k, sizeof(l) - k, " [%u %s %ux%u]", render->shape.color_format[i],
+                             surf[i] && surf[i]->texture ? util_format_short_name(surf[i]->texture->format) : "-",
+                             surf[i] && surf[i]->texture ? surf[i]->texture->width0 : 0,
+                             surf[i] && surf[i]->texture ? surf[i]->texture->height0 : 0);
+            if (k < (int)sizeof(l) - 120) {
+               if (draw->depth_stencil) {
+                  const struct rwa_depth_stencil_state *d = &draw->depth_stencil->st;
+                  k += snprintf(l + k, sizeof(l) - k, " ds %u/%u depth f%u w%u st f%u sf%u df%u p%u r%x w%x back f%u p%u ref %u",
+                                render->shape.depth_format, render->shape.stencil_format,
+                                d->depth_compare_function, d->depth_write_enabled, d->front.compare_function,
+                                d->front.stencil_fail_operation, d->front.depth_fail_operation,
+                                d->front.depth_stencil_pass_operation, d->front.read_mask, d->front.write_mask,
+                                d->back.compare_function, d->back.depth_stencil_pass_operation,
+                                draw->stencil_reference[0]);
+               } else {
+                  k += snprintf(l + k, sizeof(l) - k, " ds %u/%u none", render->shape.depth_format,
+                                render->shape.stencil_format);
+               }
+            }
+            (void)sysctlbyname("kern.hakios.say", NULL, NULL, l, (size_t)MIN2(k, (int)sizeof(l) - 1));
+            trn++;
+         }
+      }
       bool b2l_rb = strncmp(fname, "path_", 5) == 0 || strncmp(fname, "accumulator_", 12) == 0;
       bool b2l_cov = b2l_rb && draw->color_count > 1;
       /* B1L-0502: Calculator's symbols drew nothing with two targets; name RenderBox's one-target draws */

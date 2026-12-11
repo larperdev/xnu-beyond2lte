@@ -112,6 +112,8 @@
 #include <errno.h>      /* B1L-0466 */
 #include <setjmp.h>     /* B1L-0470 */
 #include <signal.h>     /* B1L-0470 */
+#include <malloc/malloc.h>   /* B1L-0503 */
+#include <stdatomic.h>       /* B1L-0503 */
 
 /* The contract with Mesa's side, copied here rather than included: this file is built by
  * userland/build.sh, which knows nothing of Mesa's tree, and the declarations are few.
@@ -637,6 +639,72 @@ b2l_say_holds(void)
 	for (unsigned i = 0; i < 64; i++)
 		b2l_holds[i].ns = b2l_holds[i].max_ns = b2l_holds[i].n = 0;
 }
+
+/* B2L (B1L-0503, diagnostic): what grows in backboardd (its footprint went from about 250 MB to 2 GB in a session).
+ * Live objects of the driver's own classes, counted at +allocWithZone: and -dealloc (both swizzled at load), the
+ * malloc heap in use and the task's physical footprint, said every 30 s with the lock report. b2l_memlog=0: off. */
+#define B2L_LIVE_N 10
+static const char *const b2l_live_names[B2L_LIVE_N] = { "HakiosMetalBuffer", "HakiosMetalTexture",
+	"HakiosMetalCommandBuffer", "HakiosMetalWork", "HakiosMetalRenderPipeline", "HakiosMetalRenderEncoder",
+	"HakiosMetalBlitEncoder", "HakiosMetalComputeEncoder", "HakiosMetalHeap", "HakiosMetalSharedEvent" };
+static _Atomic long b2l_live[B2L_LIVE_N];
+#define B2L_LIVE_FN(i) \
+	static IMP b2l_live_od_##i, b2l_live_oa_##i; \
+	static void b2l_live_d_##i(id o, SEL c) { atomic_fetch_sub(&b2l_live[i], 1); ((void (*)(id, SEL))b2l_live_od_##i)(o, c); } \
+	static id b2l_live_a_##i(id k, SEL c, void *z) { atomic_fetch_add(&b2l_live[i], 1); \
+		return ((id (*)(id, SEL, void *))b2l_live_oa_##i)(k, c, z); }
+B2L_LIVE_FN(0) B2L_LIVE_FN(1) B2L_LIVE_FN(2) B2L_LIVE_FN(3) B2L_LIVE_FN(4)
+B2L_LIVE_FN(5) B2L_LIVE_FN(6) B2L_LIVE_FN(7) B2L_LIVE_FN(8) B2L_LIVE_FN(9)
+static void
+b2l_live_hook(unsigned i, IMP d, IMP a, IMP *od, IMP *oa)
+{
+	Class k = objc_getClass(b2l_live_names[i]);
+	if (k == Nil)
+		return;
+	SEL ds = sel_registerName("dealloc"), as = sel_registerName("allocWithZone:");
+	Method m = class_getInstanceMethod(k, ds);
+	*od = method_getImplementation(m);
+	if (!class_addMethod(k, ds, d, method_getTypeEncoding(m)))
+		*od = method_setImplementation(class_getInstanceMethod(k, ds), d);
+	Class mk = object_getClass((id)k);
+	Method am = class_getInstanceMethod(mk, as);
+	*oa = method_getImplementation(am);
+	if (!class_addMethod(mk, as, a, method_getTypeEncoding(am)))
+		*oa = method_setImplementation(class_getInstanceMethod(mk, as), a);
+}
+static int b2l_memlog_on;
+__attribute__((constructor)) static void
+b2l_live_init(void)
+{
+	char args[1024] = "";
+	size_t len = sizeof(args) - 1;
+	(void)sysctlbyname("kern.bootargs", args, &len, NULL, 0);
+	b2l_memlog_on = strstr(args, "b2l_memlog=0") == NULL;
+	if (!b2l_memlog_on)
+		return;
+#define B2L_LIVE_HOOK(i) b2l_live_hook(i, (IMP)b2l_live_d_##i, (IMP)b2l_live_a_##i, &b2l_live_od_##i, &b2l_live_oa_##i);
+	B2L_LIVE_HOOK(0) B2L_LIVE_HOOK(1) B2L_LIVE_HOOK(2) B2L_LIVE_HOOK(3) B2L_LIVE_HOOK(4)
+	B2L_LIVE_HOOK(5) B2L_LIVE_HOOK(6) B2L_LIVE_HOOK(7) B2L_LIVE_HOOK(8) B2L_LIVE_HOOK(9)
+}
+static void
+b2l_say_memory(void)
+{
+	static unsigned calls;
+	if (!b2l_memlog_on || calls++ % 6 != 0)
+		return;
+	malloc_statistics_t ms = { 0 };
+	malloc_zone_statistics(NULL, &ms);
+	task_vm_info_data_t vi = { 0 };
+	mach_msg_type_number_t cnt = TASK_VM_INFO_COUNT;
+	(void)task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &cnt);
+	char line[600];
+	int n = snprintf(line, sizeof(line), "hakiosmetal[%s %d]: B2L MEM: footprint %llu MB, malloc %zu MB in %u blocks; live",
+			 getprogname(), getpid(), (unsigned long long)(vi.phys_footprint >> 20), ms.size_in_use >> 20,
+			 ms.blocks_in_use);
+	for (unsigned i = 0; i < B2L_LIVE_N && n < (int)sizeof(line) - 40; i++)
+		n += snprintf(line + n, sizeof(line) - n, " %s %ld", b2l_live_names[i] + 11, atomic_load(&b2l_live[i]));
+	(void)sysctlbyname("kern.hakios.say", NULL, NULL, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
+}
 /* B2L (B1L-0262, diagnostic): how long threads wait for that lock, said every 5 s (20 lines a process) */
 static int
 b2l_mesa_lock_timed(const char *site)
@@ -666,6 +734,7 @@ b2l_mesa_lock_timed(const char *site)
 				(void)sysctlbyname("kern.hakios.say", NULL, NULL, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
 			b2l_say_holds();   /* B2L (B1L-0267) */
 		}
+		b2l_say_memory();   /* B2L (B1L-0503): past the 60 lock lines too */
 		waited_ns = takes = 0;
 		window_ns = t1;
 	}
