@@ -378,8 +378,10 @@ AppleCLCD::start(IOService *provider)
 		OSSafeReleaseNULL(color); OSSafeReleaseNULL(timings); OSSafeReleaseNULL(colors);
 	}
 #endif
-#if XNU_TARGET_OS_OSX
-	/* B1L-0432: VideoToolbox reads these as dictionaries (guacamole 0256: a number aborts mediaserverd per video) */
+	/*
+	 * B1L-0432: VideoToolbox reads these as dictionaries (guacamole 0256: a number aborts mediaserverd per video).
+	 * iOS 27 too: FigGetAlignmentForIOSurfaceOutputToDisplayService aborted cameracaptured building the preview.
+	 */
 	{
 		OSDictionary *align = OSDictionary::withCapacity(1), *stride = OSDictionary::withCapacity(1);
 		OSNumber *n64 = OSNumber::withNumber(64ULL, 32);
@@ -391,9 +393,6 @@ AppleCLCD::start(IOService *provider)
 		}
 		OSSafeReleaseNULL(align); OSSafeReleaseNULL(stride); OSSafeReleaseNULL(n64);
 	}
-#else
-	setProperty("DisplayPipePlaneBaseAlignment", 64ULL, 32);
-#endif
 	{
 		/* B1L-0363: iOS 26's QuartzCore matches the display by backlight-control (0361: a separate AppleARMBacklight
 		 * crashed backboardd). Boot-arg b2l_clcd_backlight=0 leaves it out. */

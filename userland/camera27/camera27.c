@@ -863,6 +863,19 @@ b2l_no_masks(id self, SEL sel)
 	return false;
 }
 
+/* where the source node takes each frame's motion from: our frames carry no ISP motion data */
+static IMP b2l_motion_src_orig;
+static int
+b2l_motion_src(id self, SEL sel)
+{
+	int v = ((int (*)(id, SEL))b2l_motion_src_orig)(self, sel);
+	static int told;
+	if (!told++) {
+		say("B2L motion: the source node's motion attachments source was %d, made 0", v);
+	}
+	return 0;
+}
+
 static void
 b2l_cp_hook(const struct mach_header *mh, intptr_t slide)
 {
@@ -881,6 +894,10 @@ b2l_cp_hook(const struct mach_header *mh, intptr_t slide)
 		if (e != NULL && t != NULL) {
 			method_setImplementation(e, (IMP)b2l_no_masks);
 			method_setImplementation(t, (IMP)b2l_no_mattes);
+			Method ms = class_getInstanceMethod(nc, sel_registerName("motionAttachmentsSource"));
+			if (ms != NULL) {
+				b2l_motion_src_orig = method_setImplementation(ms, (IMP)b2l_motion_src);
+			}
 			masks = true;
 		}
 	}
