@@ -134,6 +134,18 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 - [ ] Services inutiles sur ce téléphone : relever ceux que Scion a enlevés ou désactivés pour le S9, mesurer ceux qui
       consomment du CPU ici (journal, `uiperf`), les couper s'ils ne servent pas.
 
+## 11. Composants du fork oosexgang (propriétaire, 12 décembre 2026)
+
+Le fork `oosexgang/hakios-xnu-kernel`, branche `common`, dossier `components/` : `apple-id`, `audio`,
+`brightness`, `camera`, `island`, `location`, `sep`, `statusbar`, `tweaks`, `wallpaper`. Leurs téléphones se disent
+iPhone 11 (`iPhone12,1`, profils N104) ; nous restons D94, chaque composant est donc à adapter, pas à copier.
+
+- [ ] `camera` : son `camera_device.c` a des correctifs que le nôtre n'a pas (fuite du réglage capteur à chaque
+      démarrage, EIO du noyau traité comme définitif, zoom ou fenêtre de mise au point NaN bornés, test hôte).
+- [ ] `apple-id`, `location`, `sep` : relever ce qu'ils débloquent et ce qu'ils demandent au noyau.
+- [ ] `island`, `statusbar`, `wallpaper`, `brightness` : interface (Dynamic Island du point 5, luminosité auto).
+- [ ] `audio`, `tweaks` : comparer avec nos plug-ins.
+
 ## Applications (au fil de l'eau)
 
 - [ ] Météo : capture pendant l'ouverture ; les données exigent FairPlay (HakiOS : pas contournable).
