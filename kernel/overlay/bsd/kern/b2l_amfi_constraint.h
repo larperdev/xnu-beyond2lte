@@ -51,6 +51,7 @@ b2l_amfi_constraint_syscall(struct proc *process, int operation, user_addr_t arg
         extern int b2l_sb_dyld_pid, b2l_bb_dyld_pid, b2l_app_dyld_pid;   /* B1L-0079: and the Clock app given M6a */
         extern int b2l_glapp_dyld_pid;   /* B1L-0342: Geometry Dash given libb2l-gl-app.dylib */
         extern int b2l_bt_dyld_pid, b2l_btd_dyld_pid;   /* Bluetooth: BlueTool and bluetoothd given b2l-bluetool-v4.dylib */
+        extern int b2l_cam_dyld_pid;   /* B1L-0519: cameracaptured given b2l-cam.dylib */
         struct { uint64_t in; uint64_t out; } dargs;
         uint64_t flags = (1ull << 0) | (1ull << 1) | (1ull << 5);
         int me = proc_getpid(process);
@@ -64,7 +65,7 @@ b2l_amfi_constraint_syscall(struct proc *process, int operation, user_addr_t arg
         uint64_t dev = (ulog == 2 || (ulog == 1 && redwood_usb_ulog_open())) ? 1ull << 8 : 0;
         if ((b2l_sb_dyld_pid < 0 || me != b2l_sb_dyld_pid) && (b2l_bb_dyld_pid < 0 || me != b2l_bb_dyld_pid) &&
             (b2l_app_dyld_pid < 0 || me != b2l_app_dyld_pid) && (b2l_bt_dyld_pid < 0 || me != b2l_bt_dyld_pid) &&
-            (b2l_btd_dyld_pid < 0 || me != b2l_btd_dyld_pid) &&
+            (b2l_btd_dyld_pid < 0 || me != b2l_btd_dyld_pid) && (b2l_cam_dyld_pid < 0 || me != b2l_cam_dyld_pid) &&
             (b2l_glapp_dyld_pid < 0 || me != b2l_glapp_dyld_pid)) {
             if (!dev) return ENOTSUP;
             /* B1L-0490: with an answer dyld no longer takes its no-AMFI defaults, so AT_PATH (bit 0) must be in it:
@@ -77,7 +78,7 @@ b2l_amfi_constraint_syscall(struct proc *process, int operation, user_addr_t arg
         flags |= dev;
         /* B1L-0275: dyld 23G90 reads bit 6 (ALLOW_LIBRARY_INTERPOSING) into Security+0x17; without it the dylib loads
          * but its __interpose is dropped ("interposing disabled by AMFI"): 0273/0274 never reached the hooks. */
-        if (me == b2l_bt_dyld_pid || me == b2l_btd_dyld_pid) flags |= 1ull << 6;
+        if (me == b2l_bt_dyld_pid || me == b2l_btd_dyld_pid || me == b2l_cam_dyld_pid) flags |= 1ull << 6;
         int derr = copyin(argument, &dargs, sizeof(dargs));
         if (derr) return derr;
         printf("B2L AMFI: dyld policy for pid %d: 0x%llx\n", proc_getpid(process), flags);

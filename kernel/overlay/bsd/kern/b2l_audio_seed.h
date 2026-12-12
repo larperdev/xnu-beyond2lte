@@ -159,6 +159,75 @@ static const struct cdevsw b2l_htorch_cdevsw = {
 	.d_reserved_2 = eno_putc, .d_type = 0,
 };
 
+/* B1L-0519: /dev/hakios-camera, 0666, Scion's protocol (userland/camera27/hakios.camera.h). Until the S10's sensor driver
+ * exists it gives a test pattern: a grey ramp with a moving white band, RAW10, 30 frames a second, so iOS's capture path
+ * (cam.dylib in cameracaptured, the Camera app, the flashlight) can be checked end to end.
+ * shortcut: synthetic frames, replaced by the sensor driver's (feuille-de-route: appareil photo principal). */
+#define B2L_CAM_W 1280u
+#define B2L_CAM_H 960u
+#define B2L_CAM_STRIDE (B2L_CAM_W * 5u / 4u)
+struct b2l_cam_frame {
+	char magic[8];
+	uint32_t header_bytes, width, height, stride, format, bayer, black;
+	uint64_t sequence, time;
+	uint32_t exposure_lines, line_ns, gain, gain_unity, gain_max, frame_lines, frame_lines_min, frame_lines_max, margin;
+	uint32_t sensor, focus, reserved[5];
+};
+extern void IOSleep(unsigned milliseconds);
+#include <kern/clock.h>
+static uint64_t b2l_cam_seq, b2l_cam_last;
+static uint32_t b2l_cam_sensor = 1;
+static int
+b2l_hcam_read(__unused dev_t dev, struct uio *uio, __unused int ioflag)
+{
+	struct b2l_cam_frame h;
+	if (uio_resid(uio) < (user_ssize_t)sizeof(h)) return EINVAL;
+	uint64_t now = mach_absolute_time(), ns = 0;
+	absolutetime_to_nanoseconds(now - b2l_cam_last, &ns);
+	if (b2l_cam_last && ns < 33333333) IOSleep((unsigned)((33333333 - ns) / 1000000) + 1);
+	b2l_cam_last = mach_absolute_time();
+	bzero(&h, sizeof(h));
+	memcpy(h.magic, "RWFRAME1", 8);
+	h.header_bytes = sizeof(h); h.width = B2L_CAM_W; h.height = B2L_CAM_H; h.stride = B2L_CAM_STRIDE;
+	h.format = 1; h.bayer = 0; h.black = 64; h.sequence = ++b2l_cam_seq; h.time = b2l_cam_last;
+	h.exposure_lines = 1000; h.line_ns = 10000; h.gain = 256; h.gain_unity = 256; h.gain_max = 4096;
+	h.frame_lines = 3333; h.frame_lines_min = 3333; h.frame_lines_max = 65535; h.margin = 8;
+	h.sensor = b2l_cam_sensor; h.focus = 0xffffffffu;
+	int e = uiomove((caddr_t)&h, sizeof(h), uio);
+	if (e || uio_resid(uio) <= 0) return e;              /* a header-sized buffer learns the size only */
+	static uint8_t line[B2L_CAM_STRIDE];
+	for (uint32_t y = 0; y < B2L_CAM_H && uio_resid(uio) > 0 && !e; y++) {
+		for (uint32_t x = 0; x < B2L_CAM_W; x += 4) {
+			uint32_t v = 64 + x * 800 / B2L_CAM_W + y * 120 / B2L_CAM_H;
+			if (((x + (uint32_t)b2l_cam_seq * 8) & 255) < 24) v = 1000;
+			uint8_t *o = line + x / 4 * 5;
+			o[0] = o[1] = o[2] = o[3] = (uint8_t)(v >> 2);
+			o[4] = (uint8_t)((v & 3) * 0x55);
+		}
+		user_ssize_t n = uio_resid(uio) < (user_ssize_t)B2L_CAM_STRIDE ? uio_resid(uio) : (user_ssize_t)B2L_CAM_STRIDE;
+		e = uiomove((caddr_t)line, (int)n, uio);
+	}
+	return e;
+}
+static int
+b2l_hcam_write(__unused dev_t dev, struct uio *uio, __unused int ioflag)
+{
+	struct { uint32_t command, bytes, a, b, c, d; } c;
+	if (uio_resid(uio) < (user_ssize_t)sizeof(c)) return EINVAL;
+	int e = uiomove((caddr_t)&c, sizeof(c), uio);
+	if (e) return e;
+	if (c.command == 3 && c.a <= 4) b2l_cam_sensor = c.a;  /* HAKIOS_CAMERA_SENSOR: the frames say which was asked */
+	uio_setresid(uio, 0);                                 /* what follows (a kept picture) is not used */
+	return 0;
+}
+static const struct cdevsw b2l_hcam_cdevsw = {
+	.d_open = b2l_haud_open, .d_close = b2l_haud_close, .d_read = b2l_hcam_read,
+	.d_write = b2l_hcam_write, .d_ioctl = eno_ioctl, .d_stop = eno_stop,
+	.d_reset = eno_reset, .d_ttys = NULL, .d_select = eno_select,
+	.d_mmap = eno_mmap, .d_strategy = eno_strat, .d_reserved_1 = eno_getc,
+	.d_reserved_2 = eno_putc, .d_type = 0,
+};
+
 static void
 b2l_audio_seed(vfs_context_t ctx)
 {
@@ -174,6 +243,9 @@ b2l_audio_seed(vfs_context_t ctx)
 	int tmaj = cdevsw_add(-1, &b2l_htorch_cdevsw);
 	void *tnode = tmaj < 0 ? NULL : devfs_make_node(makedev(tmaj, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-torch");
 	printf("B2L TORCH: /dev/hakios-torch major=%d node=%d\n", tmaj, tnode != NULL);
+	int cmaj = cdevsw_add(-1, &b2l_hcam_cdevsw);
+	void *cnode = cmaj < 0 ? NULL : devfs_make_node(makedev(cmaj, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-camera");
+	printf("B2L CAMERA: /dev/hakios-camera (test pattern) major=%d node=%d\n", cmaj, cnode != NULL);
 	int major = cdevsw_add(-1, &b2l_haud_cdevsw);
 	void *node = major < 0 ? NULL : devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-audio");
 	int e = 0, moved = 0;

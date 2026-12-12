@@ -53,7 +53,7 @@ static void *proc_copy_ent(proc_t p){assert(p==&process);if(noent)return NULL;ob
 static void *b2l_ent_copy_object(void *e,const char*k){if(!e||!present||strcmp(k,"fixture.entitlement"))return NULL;objects++;return (void*)2;}
 static void b2l_ent_release(void*p){if(p){assert(objects);objects--;}}
 static int proc_getpid(proc_t p){(void)p;return 42;}
-int b2l_sb_dyld_pid=-1,b2l_bb_dyld_pid=-1,b2l_app_dyld_pid=-1,b2l_glapp_dyld_pid=-1,b2l_bt_dyld_pid=-1,b2l_btd_dyld_pid=-1;
+int b2l_sb_dyld_pid=-1,b2l_bb_dyld_pid=-1,b2l_app_dyld_pid=-1,b2l_glapp_dyld_pid=-1,b2l_bt_dyld_pid=-1,b2l_btd_dyld_pid=-1,b2l_cam_dyld_pid=-1;
 int redwood_usb_ulog_mode(void){return 0;}
 bool redwood_usb_ulog_open(void){return false;}
 #define strlcpy test_strlcpy
