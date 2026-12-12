@@ -394,13 +394,17 @@ extern "C" int b2l_torch_level(uint32_t level)          /* thousandths; 0 dark *
     int e = 0;
     if (level == 0) {
         if (b2l_torch_lit) b2l_torch_dark_locked("asked");
-    } else if (!b2l_torch_lit) {
-        bool lit = b2l_torch_set(b2l_torch_bus, TORCH_FLED0 + 2, (uint8_t)((b2l_torch_cur0 & 0xf0) | 1)) &&
-            b2l_torch_set(b2l_torch_bus, TORCH_FLED0 + 0, (uint8_t)((b2l_torch_ctrl0 & ~0xc0) | 0xc0));
+    } else {
+        /* B1L-0520: FLED_CUR1 [3:0] is the torch current, 20 mA a step from 1 (leds-s2mpb02.h s2mpb02_torch_current).
+         * iOS's four levels map to 40-100 mA; every change is applied, also while lit (0519 kept the first) */
+        uint32_t step = 1 + (level > 1000 ? 1000 : level) * 4 / 1000;            /* 1..5: 20..100 mA */
+        if (step < 2) step = 2;
+        bool lit = b2l_torch_set(b2l_torch_bus, TORCH_FLED0 + 2, (uint8_t)((b2l_torch_cur0 & 0xf0) | step)) &&
+            (b2l_torch_lit || b2l_torch_set(b2l_torch_bus, TORCH_FLED0 + 0, (uint8_t)((b2l_torch_ctrl0 & ~0xc0) | 0xc0)));
         b2l_torch_lit = true;                            /* also when half done: the dark path puts both back */
         if (!lit) { b2l_torch_dark_locked("not lit"); e = EIO; }
         else {
-            b2l_diag_record("B2L TORCH: lit (level %u of 1000), at most 30 s\n", level);
+            b2l_diag_record("B2L TORCH: lit (level %u of 1000, %u mA), at most 30 s\n", level, step * 20);
             uint64_t deadline;
             clock_interval_to_deadline(30, NSEC_PER_SEC, &deadline);
             if (b2l_torch_timer) thread_call_enter_delayed(b2l_torch_timer, deadline);
