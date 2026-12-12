@@ -1,3 +1,4 @@
+#include <CoreGraphics/CGGeometry.h>
 /*
  * SPDX-License-Identifier: MIT-0
  *
@@ -88,6 +89,8 @@ static IMP b2l_sid_port, b2l_sid_stream;
 typedef int (*device_create_fn)(const void *allocator, const void *options, void **out);
 extern int hakios_camera_device_create(const void *allocator, const void *options, void **out);   /* camera_device.c */
 
+void hakios_camera_say(const char *format, ...) __attribute__((format(printf, 1, 2)));    /* camera_say.c */
+
 static void
 say(const char *format, ...)
 {
@@ -107,6 +110,8 @@ say(const char *format, ...)
 		console = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
 	}
 	(void)write(console >= 0 ? console : 2, line, (size_t)n);
+	line[n - 1] = '\0';
+	hakios_camera_say("%s", line);   /* B2L: also the file (/private/var/mobile/tmp/b2l-cam.log): the console drops lines */
 }
 
 /* ---- the vendor ---------------------------------------------------------------------------------------------- */
@@ -876,9 +881,113 @@ b2l_motion_src(id self, SEL sel)
 	return 0;
 }
 
+/* B2L: the preview stitcher's source rect came out 0x0 at the picture's centre: its zoom inputs, said */
+static IMP b2l_bzf_orig;
+static double
+b2l_bzf_d(id self, SEL sel)
+{
+	double v = ((double (*)(id, SEL))b2l_bzf_orig)(self, sel);
+	static int told;
+	if (told++ < 6) {
+		say("B2L stitch: -[BWPreviewStitcherCameraInfo baseZoomFactor] %g", v);
+	}
+	return v;
+}
+static float
+b2l_bzf_f(id self, SEL sel)
+{
+	float v = ((float (*)(id, SEL))b2l_bzf_orig)(self, sel);
+	static int told;
+	if (told++ < 6) {
+		say("B2L stitch: -[BWPreviewStitcherCameraInfo baseZoomFactor] %g (float)", v);
+	}
+	return v;
+}
+static IMP b2l_sfa_orig;
+static float
+b2l_sfa(id self, SEL sel, void *pb, CGRect used, double aspect, CFDictionaryRef md)
+{
+	float v = ((float (*)(id, SEL, void *, CGRect, double, CFDictionaryRef))b2l_sfa_orig)(self, sel, pb, used, aspect, md);
+	static int told;
+	if (told++ < 4) {
+		CFStringRef *fk = dlsym(RTLD_DEFAULT, "kFigCaptureSampleBufferMetadata_FinalCropRect");
+		CFTypeRef fc = md != NULL && fk != NULL && *fk != NULL ? CFDictionaryGetValue(md, *fk) : NULL;
+		CGRect r = CGRectZero;
+		if (fc != NULL && CFGetTypeID(fc) == CFDictionaryGetTypeID()) {
+			CGRectMakeWithDictionaryRepresentation(fc, &r);
+		}
+		say("B2L stitch: scaleFactorApplied: used rect %g,%g %gx%g, aspect %g, metadata %s (%ld keys), FinalCropRect %s %g,%g %gx%g -> %g",
+		    used.origin.x, used.origin.y, used.size.width, used.size.height, aspect, md ? "there" : "none",
+		    md ? (long)CFDictionaryGetCount(md) : 0L, fc ? "there" : "none", r.origin.x, r.origin.y, r.size.width, r.size.height, v);
+	}
+	return v;
+}
+
+struct b2l_align { int a, b; };
+static IMP b2l_tpb_orig;
+typedef CGRect (*b2l_tpb_fn)(id, SEL, void *, CGRect, void *, CGRect, BOOL, CGPoint, float, CGRect, struct b2l_align, CGRect *, BOOL);
+static CGRect
+b2l_tpb(id self, SEL sel, void *src, CGRect sr, void *dst, CGRect dr, BOOL final, CGPoint shift, float scale, CGRect excl,
+    struct b2l_align al, CGRect *srcOut, BOOL black)
+{
+	static int told;
+	if (told++ < 6) {
+		say("B2L stitch: transfer in: src rect %g,%g %gx%g, dst rect %g,%g %gx%g, final %d, shift %g,%g, scale %g",
+		    sr.origin.x, sr.origin.y, sr.size.width, sr.size.height, dr.origin.x, dr.origin.y, dr.size.width, dr.size.height,
+		    final, shift.x, shift.y, scale);
+	}
+	return ((b2l_tpb_fn)b2l_tpb_orig)(self, sel, src, sr, dst, dr, final, shift, scale, excl, al, srcOut, black);
+}
+
+static void
+b2l_stitch_trace(void)
+{
+	{
+		Class rc0 = objc_getClass("BWPreviewStitcherRenderer");
+		static bool said;
+		Method mt = rc0 != Nil && !said ? class_getInstanceMethod(rc0, sel_registerName(
+		    "_transferPixelBuffer:rect:intoPixelBuffer:rect:isFinalOutput:withInputShift:scale:excludeOutputRect:outputAlignment:inputSourceRectOut:blackFillUnalignedEdges:")) : NULL;
+		if (mt != NULL) {
+			const char *t = method_getTypeEncoding(mt);
+			say("B2L stitch: transferPixelBuffer's type %s", t ? t : "?");
+			if (t != NULL && strncmp(t, "{CGRect=", 8) == 0) {
+				b2l_tpb_orig = method_setImplementation(mt, (IMP)b2l_tpb);
+			}
+			said = true;
+		}
+	}
+	{
+		Class rc = objc_getClass("BWPreviewStitcherRenderer");
+		Method m2 = rc != Nil && b2l_sfa_orig == NULL ?
+		    class_getInstanceMethod(rc, sel_registerName("_scaleFactorAppliedForPixelBuffer:usedSourceRect:primaryCaptureRectAspectRatio:metadata:")) : NULL;
+		if (m2 != NULL) {
+			const char *t = method_getTypeEncoding(m2);
+			say("B2L stitch: scaleFactorApplied's type %s", t ? t : "?");
+			if (t != NULL && t[0] == 'f') {
+				b2l_sfa_orig = method_setImplementation(m2, (IMP)b2l_sfa);
+			}
+		}
+	}
+	static bool done;
+	Class ci = objc_getClass("BWPreviewStitcherCameraInfo");
+	Method m = ci != Nil && !done ? class_getInstanceMethod(ci, sel_registerName("baseZoomFactor")) : NULL;
+	if (m == NULL) {
+		return;
+	}
+	const char *t = method_getTypeEncoding(m);
+	say("B2L stitch: baseZoomFactor's type %s", t ? t : "?");
+	if (t != NULL && t[0] == 'd') {
+		b2l_bzf_orig = method_setImplementation(m, (IMP)b2l_bzf_d);
+	} else if (t != NULL && t[0] == 'f') {
+		b2l_bzf_orig = method_setImplementation(m, (IMP)b2l_bzf_f);
+	}
+	done = true;
+}
+
 static void
 b2l_cp_hook(const struct mach_header *mh, intptr_t slide)
 {
+	b2l_stitch_trace();
 	{
 		static bool mattes;
 		Class f = objc_getClass("FigCaptureSourceVideoFormat");
@@ -937,3 +1046,18 @@ b2l_res_watch(void)
 	if (m != NULL) b2l_path_for_resource = method_setImplementation(m, (IMP)b2l_path_for);
 	say("B2L resource watch: URL %s, path %s", b2l_url_for_resource ? "on" : "missing", b2l_path_for_resource ? "on" : "missing");
 }
+
+/*
+ * B2L: cameracaptured's start preloads the capture shaders; with our Metal, the Portrait one (CCPortrait,
+ * SDOFRenderingV5) asserts in PrewarmThreadSafeSBPs and cameracaptured aborts ~8 s after each start, so the
+ * viewfinder never comes. The main binary imports FigCapturePreloadShaders, so dyld's interposing reaches it.
+ * shortcut: no shader is preloaded (each is compiled when first used); a fix of the Portrait shader would undo this.
+ */
+extern void FigCapturePreloadShaders(void);
+static void
+b2l_no_preload(void)
+{
+	say("B2L shaders: FigCapturePreloadShaders skipped (the Portrait shader aborts cameracaptured)");
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *replacement, *original; }
+b2l_interpose_preload = { (const void *)b2l_no_preload, (const void *)FigCapturePreloadShaders };

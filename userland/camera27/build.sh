@@ -7,7 +7,7 @@ SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
 	-dynamiclib -install_name /usr/local/lib/b2l-cam.dylib \
 	-DHAKIOS_CAMERA_N104 -DHAKIOS_CAMERA_CONSOLE '-DHAKIOS_CAMERA_FW="/private/var/hakios/camera"' -I"$HERE" \
-	-framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
+	-framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework IOSurface -lobjc -Wl,-U,_FigCapturePreloadShaders \
 	-o "$OUT" "$HERE"/camera27.c "$HERE"/camera_trace.c "$HERE"/camera_oslog.c "$HERE"/camera_formats.c "$HERE"/camera_apptrace.c \
 	"$HERE"/camera_statetrace.c "$HERE"/camera_layout.c "$HERE"/camera_refuse.c "$HERE"/camera_flowtrace.c "$HERE"/camera_colour.c \
 	"$HERE"/camera_sbtrace.c "$HERE"/camera_tenbit.c "$HERE"/camera_outputs.c "$HERE"/camera_flownext.c "$HERE"/camera_previewtrace.c \

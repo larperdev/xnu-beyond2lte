@@ -113,11 +113,15 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 
 - [x] App Appareil photo visible (0518, `/arm-io/isp` dans le device tree).
 - [x] L'appareil dans `cameracaptured` : `cam.dylib` de Scion, deux flux (arrière, avant) créés (0519).
-- [ ] `/dev/hakios-camera` donne une mire de test (0519) : à confirmer dans l'app.
+- [ ] `/dev/hakios-camera` donne une mire de test (0519) ; le pipeline de capture tourne (0521 : profil D94 allégé,
+      `cameracaptured` dans `mtl2-clients`, alignement d'affichage en dictionnaire, préchargement des shaders sauté).
+      Viseur encore noir : le stitcher d'aperçu copie une zone source de 0x0 au centre de l'image
+      (`BWPreviewStitcherRenderer renderStitchedPixelBuffer`), cause pas encore trouvée.
 - [ ] Capteur arrière S5K2L4 (I2C0 adresse 0x10, MCLK0, reset gpg2-6, CSIS0) : alimentation et identifiant d'abord,
       puis un flux RAW10 dans `/dev/hakios-camera` à la place de la mire. Faits relevés : `exynos9820-beyond1lte_camera.dtsi`,
       `fimc-is-device-module-2l4.c` (LineageOS). Ensuite la caméra avant S5K3J1 (I2C4), puis 3M3 (télé) et 3P9.
-- [ ] Les trois capteurs arrière, préparés dans le noyau (0521, pas encore essayés) : `b2l_camsensor=1` allume chacun
+- [ ] Les trois capteurs arrière répondent (0521) : S5K2L4 id 0x20C4, S5K3M3 id 0x30D3, S5K3P9 id 0x3109.
+      `b2l_camsensor=1` allume chacun
       dans l'ordre de Samsung (S2MPB03, S2MPB02, MCLK, reset), lit son identifiant et l'éteint ; `=2` écrit aussi ses
       tables (mode d'aperçu : 2L4 et 3M3 2016x1512 à 30, 3P9 2304x1728 à 60, quatre voies chacun, CSIS0/2/1).
       Les tables sont faites au build par `tools/host/mk-camsensor-setfiles.py` (jamais commitées). Reste : CSIS, DMA,

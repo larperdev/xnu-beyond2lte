@@ -36,6 +36,7 @@
  * log ("hakios: camera: ..."), once per property.
  */
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CGGeometry.h>
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
 #include <IOSurface/IOSurfaceRef.h>
@@ -1069,7 +1070,12 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
 	 * and would make up the rest of what was asked for itself; without it, a zoomed preview stood still.
 	 */
 	md_put(m, MD_ZOOM, number_f(isp->zoom * (isp->lens_zoom > 0 ? isp->lens_zoom : 1)));
-	md_put(m, MD_FNUMBER, number_f(f_number));    /* BWExposureAnalyticsMonitor asserted "targetFNumber != 0" per frame */
+	md_put(m, MD_FNUMBER, number_f(f_number));
+	static int told_zoom;
+	if (told_zoom++ < 3) {
+		say("B2L stitch: frame metadata ZoomFactor %g (isp zoom %g, lens zoom %g)",
+		    isp->zoom * (isp->lens_zoom > 0 ? isp->lens_zoom : 1), isp->zoom, isp->lens_zoom);
+	}    /* BWExposureAnalyticsMonitor asserted "targetFNumber != 0" per frame */
 	return m;
 }
 
@@ -1139,6 +1145,28 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
 
 	if (metadata != NULL) {
 		CFMutableDictionaryRef m = CFDictionaryCreateMutableCopy(NULL, 0, metadata);
+		/*
+		 * The picture's whole rect as its crop and valid rect: without them the preview stitcher took a 0x0
+		 * source rect at the picture's centre (VTPixelRotationSession drew nothing: black viewfinder).
+		 */
+		static CFStringRef *final_crop, *valid_rect;
+		static bool looked;
+		if (!looked) {
+			final_crop = dlsym(RTLD_DEFAULT, "kFigCaptureSampleBufferMetadata_FinalCropRect");
+			valid_rect = dlsym(RTLD_DEFAULT, "kFigCaptureStreamMetadata_ValidBufferRect");
+			looked = true;
+		}
+		CFDictionaryRef whole = CGRectCreateDictionaryRepresentation(CGRectMake(0, 0, CVPixelBufferGetWidth(pb),
+		    CVPixelBufferGetHeight(pb)));
+		if (whole != NULL) {
+			if (final_crop != NULL && *final_crop != NULL) {
+				CFDictionarySetValue(m, *final_crop, whole);
+			}
+			if (valid_rect != NULL && *valid_rect != NULL) {
+				CFDictionarySetValue(m, *valid_rect, whole);
+			}
+			CFRelease(whole);
+		}
 
 		CVBufferSetAttachment(pb, md_attachment, m, kCVAttachmentMode_ShouldPropagate);
 		CFRelease(m);
