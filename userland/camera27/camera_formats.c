@@ -51,12 +51,11 @@ static const struct n104_format {
 	int             width, height, fps;     /* SensorWidth, SensorHeight, VideoMaxFrameRate */
 	bool            sifr;                   /* SIFREnabled */
 	int             fes_width, fes_height;  /* FrontEndScalerOutputWidth, ...Height (0: no front-end scaler) */
+	int             sifr_binning;           /* SIFRBinningFactor (0: not given) */
 } n104[] = {
-	{ 1, "Photo", 4224, 3168, 60, true, 0, 0 },                             /* 12MP, 8MP, 5MP: AVCaptureSessionPresetPhoto */
-	{ 1, "Video-60", 4224, 2384, 60, true, 0, 0 },                          /* UHD30, UHD60 */
-	{ 2, "Photo", 4032, 3024, 30, true, 0, 0 },                             /* 12MP: AVCaptureSessionPresetPhoto */
-	{ 2, "Video-30", 4032, 2272, 30, true, 0, 0 },                          /* UHD30 */
-	{ 2, "Photo's NonSIFRCompanionFormat", 4032, 3024, 30, false, 0, 0 },
+	/* the one format of camera27.c's cut D94 profile (b2l_cut_profile): the sensor's size, 30 a second, no SIFR */
+	{ 1, "Photo", 4224, 3024, 30, false, 0, 0, 0 },
+	{ 2, "Photo", 4032, 3024, 30, false, 0, 0, 0 },
 };
 
 static void
@@ -163,14 +162,17 @@ scioncam_n104_formats(uint32_t sensor, const char *camera, double fov, scioncam_
 
 		CFRelease(base);
 		CFDictionarySetValue(f, CFSTR("SIFREnabled"), e->sifr ? kCFBooleanTrue : kCFBooleanFalse);
+		if (e->sifr_binning > 0) {
+			put_number(f, "SIFRBinningFactor", e->sifr_binning);
+		}
 		add_intermediate_tap(f, e->width, e->height);
 		add_still_tenbit(f);
 		if (e->fes_width > 0) {
 			put_number(f, "FrontEndScalerOutputWidth", e->fes_width);
 			put_number(f, "FrontEndScalerOutputHeight", e->fes_height);
 		}
-		if (hakios_camera_trace) {
-			hakios_camera_say("trace: stream (%s): format %ld is N104's \"%s\": %d x %d, at most %d a second%s%s", camera,
+		{
+			hakios_camera_say("stream (%s): format %ld is D94's \"%s\": %d x %d, at most %d a second%s%s", camera,
 			    (long)CFArrayGetCount(formats), e->name, e->width, e->height, e->fps, e->sifr ? ", SIFR" : "",
 			    e->fes_width > 0 ? ", front-end scaler" : "");
 		}

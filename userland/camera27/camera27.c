@@ -75,7 +75,11 @@
 #include "camera_trace.h"
 
 static void b2l_res_watch(void);
+static void b2l_profile_hook(void);
+static id b2l_profile_path(id path);
+static id b2l_profile_url(id url);
 static void b2l_model_name_fix(void);
+static IMP b2l_sid_port, b2l_sid_stream;
 
 #define PROGRAM         "cameracaptured"
 #define APP             "Camera"        /* Camera.app's executable, where the record names it (the trace only) */
@@ -417,6 +421,14 @@ scion_camera_init(void)
 					CFRelease(u);
 				}
 			}
+			{
+				Class cpc = objc_getClass("FigCaptureCameraParameters");
+				IMP si = cpc ? method_getImplementation(class_getClassMethod(cpc, sel_registerName("sharedInstance"))) : NULL;
+				uintptr_t sl = si ? (uintptr_t)ptrauth_strip((void *)si, ptrauth_key_asia) - 0x1b0653868 : 0;
+				void *f = dlsym(RTLD_DEFAULT, "FigMotionGetCameraCharacterizationData");
+				say("B2L motion: FigMotionGetCameraCharacterizationData at %#lx unslid",
+				    f && si ? (unsigned long)((uintptr_t)ptrauth_strip(f, ptrauth_key_asia) - sl) : 0UL);
+			}
 			say("B2L model: CMCapture bundle %s; D94/AVCaptureSession.plist through it: %s; on disk: %d", bid, url,
 			    access("/System/Library/PrivateFrameworks/CMCapture.framework/D94/AVCaptureSession.plist", R_OK));
 		});
@@ -426,6 +438,7 @@ scion_camera_init(void)
 		trace_start(name);
 	}
 	b2l_res_watch();
+	b2l_profile_hook();
 	register_hevc_encoder();
 	scioncam_metal_client();                /* camera_metal.c: cam_metal=1 only */
 	_dyld_register_func_for_add_image(image_added);
@@ -452,6 +465,209 @@ b2l_res_say(const char *how, id self, id name, id type, id dir)
 	say("B2L resource not found (%s): %s.%s in folder %s of %s", how, t[0], t[1], t[2], b);
 }
 
+/*
+ * B2L: D94's capture profile cut down to what our cameras make (the method of tiann/iDroid's fwprep, written anew): only
+ * the Back and Front Camera, each with one stream format "Photo" (the sensor's size, 30 a second, no SIFR, no front-end
+ * scaler) that every device format and preset names, and the Apple ISP and neural features off. The streams offer that
+ * same format (camera_formats.c). The cut profile is written to cameracaptured's temporary folder and its URL given out
+ * in place of D94/AVCaptureSession.plist's.
+ */
+static void
+b2l_set_num(CFMutableDictionaryRef d, CFStringRef k, int v)
+{
+	CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &v);
+	CFDictionarySetValue(d, k, n);
+	CFRelease(n);
+}
+
+static CFMutableDictionaryRef
+b2l_dict(void)
+{
+	return CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+}
+
+static CFURLRef
+b2l_cut_profile(CFURLRef original)
+{
+	static CFURLRef cut;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&lock);
+	if (cut != NULL) {
+		pthread_mutex_unlock(&lock);
+		return cut;
+	}
+	CFReadStreamRef rs = CFReadStreamCreateWithFile(NULL, original);
+	CFMutableDictionaryRef p = NULL;
+	if (rs != NULL && CFReadStreamOpen(rs)) {
+		p = (CFMutableDictionaryRef)CFPropertyListCreateWithStream(NULL, rs, 0, kCFPropertyListMutableContainers, NULL, NULL);
+		CFReadStreamClose(rs);
+	}
+	if (rs != NULL) CFRelease(rs);
+	if (p == NULL || CFGetTypeID(p) != CFDictionaryGetTypeID()) {
+		say("B2L profile: D94's AVCaptureSession.plist could not be read: the original is used");
+		pthread_mutex_unlock(&lock);
+		return NULL;
+	}
+	static const struct { const char *name; int w, h; } cams[] = { { "Back Camera", 4224, 3024 }, { "Front Camera", 4032, 3024 } };
+	CFArrayRef devs = CFDictionaryGetValue(p, CFSTR("AVCaptureDevices"));
+	CFMutableArrayRef keep = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	for (CFIndex i = 0; devs != NULL && i < CFArrayGetCount(devs); i++) {
+		CFMutableDictionaryRef dev = (CFMutableDictionaryRef)CFArrayGetValueAtIndex(devs, i);
+		CFStringRef un = CFDictionaryGetValue(dev, CFSTR("uniqueName"));
+		for (size_t c = 0; un != NULL && c < 2; c++) {
+			CFStringRef want = CFStringCreateWithCString(NULL, cams[c].name, kCFStringEncodingUTF8);
+			bool same = CFEqual(un, want);
+			CFRelease(want);
+			if (!same) continue;
+			CFMutableDictionaryRef sf = b2l_dict(), photo = b2l_dict(), df = b2l_dict(), pre = b2l_dict(), ms = b2l_dict();
+			b2l_set_num(photo, CFSTR("SensorWidth"), cams[c].w);
+			b2l_set_num(photo, CFSTR("SensorHeight"), cams[c].h);
+			b2l_set_num(photo, CFSTR("MaxFrameRate"), 30);
+			CFDictionarySetValue(sf, CFSTR("Photo"), photo);
+			CFMutableDictionaryRef common = b2l_dict(), mp = b2l_dict(), hd = b2l_dict();
+			CFDictionarySetValue(df, CFSTR("Common"), common);
+			b2l_set_num(mp, CFSTR("Width"), 4032);
+			b2l_set_num(mp, CFSTR("Height"), 3024);
+			CFDictionarySetValue(mp, CFSTR("CaptureStreamFormat"), CFSTR("Photo"));
+			b2l_set_num(mp, CFSTR("MaxFrameRateOverride"), 30);
+			CFDictionarySetValue(df, CFSTR("12MP"), mp);
+			b2l_set_num(hd, CFSTR("Width"), 1280);
+			b2l_set_num(hd, CFSTR("Height"), 720);
+			CFDictionarySetValue(hd, CFSTR("CaptureStreamFormat"), CFSTR("Photo"));
+			b2l_set_num(hd, CFSTR("MaxFrameRateOverride"), 30);
+			CFDictionarySetValue(df, CFSTR("720p30"), hd);
+			/* the presets the original has (the back camera's; the front one has none: the back camera's names) */
+			CFDictionaryRef oms = CFDictionaryGetValue(dev, CFSTR("MultiStream"));
+			CFDictionaryRef opre = oms ? CFDictionaryGetValue(oms, CFSTR("AVCaptureSessionPresets")) : NULL;
+			const char *names[] = { "AVCaptureSessionPresetPhoto", "AVCaptureSessionPresetHigh", "AVCaptureSessionPresetMedium",
+			    "AVCaptureSessionPresetLow", "AVCaptureSessionPreset1280x720", "AVCaptureSessionPreset640x480",
+			    "AVCaptureSessionPreset352x288", "AVCaptureSessionPreset1920x1080" };
+			(void)opre;
+			for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
+				CFMutableDictionaryRef e = b2l_dict();
+				bool ph = k == 0;
+				CFDictionarySetValue(e, CFSTR("DeviceFormat"), ph ? CFSTR("12MP") : CFSTR("720p30"));
+				b2l_set_num(e, CFSTR("MinFrameRate"), 15);
+				b2l_set_num(e, CFSTR("MaxFrameRate"), 30);
+				CFStringRef pk = CFStringCreateWithCString(NULL, names[k], kCFStringEncodingUTF8);
+				CFDictionarySetValue(pre, pk, e);
+				CFRelease(pk);
+				CFRelease(e);
+			}
+			CFDictionarySetValue(pre, CFSTR("Common"), common);
+			CFDictionarySetValue(ms, CFSTR("FigCaptureStreamFormats"), sf);
+			CFDictionarySetValue(ms, CFSTR("AVCaptureDeviceFormats"), df);
+			CFDictionarySetValue(ms, CFSTR("AVCaptureSessionPresets"), pre);
+			CFDictionarySetValue(dev, CFSTR("MultiStream"), ms);
+			b2l_set_num(dev, CFSTR("stillImageNoiseReductionAndFusionScheme"), 0);
+			CFArrayAppendValue(keep, dev);
+			CFRelease(sf); CFRelease(photo); CFRelease(df); CFRelease(pre); CFRelease(ms);
+			CFRelease(common); CFRelease(mp); CFRelease(hd);
+		}
+	}
+	CFDictionarySetValue(p, CFSTR("AVCaptureDevices"), keep);
+	CFMutableDictionaryRef cs = (CFMutableDictionaryRef)CFDictionaryGetValue(p, CFSTR("AVCaptureDeviceCommonSettings"));
+	if (cs != NULL) {
+		const char *off[] = { "BackgroundBlurSupported", "BackgroundReplacementSupported", "ReactionEffectsSupported",
+		    "StudioLightingSupported", "smartCameraSupported", "softISPSupported", "livePhotoVitalityScoringSupported",
+		    "objectDetectionSupported", "faceTrackingSupported", "realtimeFSDNetSupported", "LensSmudgeDetectionSupported",
+		    "ProResSupported", "DICOMCaptureSupported" };
+		for (size_t k = 0; k < sizeof(off) / sizeof(off[0]); k++) {
+			CFStringRef key = CFStringCreateWithCString(NULL, off[k], kCFStringEncodingUTF8);
+			if (CFDictionaryContainsKey(cs, key)) CFDictionarySetValue(cs, key, kCFBooleanFalse);
+			CFRelease(key);
+		}
+		if (CFDictionaryContainsKey(cs, CFSTR("SemanticRenderingVersion"))) b2l_set_num(cs, CFSTR("SemanticRenderingVersion"), 0);
+		CFDictionaryRemoveValue(cs, CFSTR("SupportedSemanticSegmentationMatteURNs"));
+		if (CFDictionaryContainsKey(cs, CFSTR("initialMemoryPoolSizeDistributionsMB"))) {
+			CFMutableDictionaryRef pools = b2l_dict();
+			b2l_set_num(pools, CFSTR("Default"), 8);
+			b2l_set_num(pools, CFSTR("RealTime"), 24);
+			b2l_set_num(pools, CFSTR("WriteCombine"), 4);
+			CFDictionarySetValue(cs, CFSTR("initialMemoryPoolSizeDistributionsMB"), pools);
+			CFRelease(pools);
+		}
+	}
+	char path[1024];
+	size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof(path));
+	if (n == 0 || n > sizeof(path) - 40) strcpy(path, "/tmp/");
+	strlcat(path, "b2l-D94-AVCaptureSession.plist", sizeof(path));
+	CFDataRef data = CFPropertyListCreateData(NULL, p, kCFPropertyListBinaryFormat_v1_0, 0, NULL);
+	int fd = data != NULL ? open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1;
+	bool ok = fd >= 0 && write(fd, CFDataGetBytePtr(data), (size_t)CFDataGetLength(data)) == CFDataGetLength(data);
+	if (fd >= 0) close(fd);
+	if (data != NULL) CFRelease(data);
+	say("B2L profile: D94's cut to %ld cameras with one 30-a-second format each: %s (%s)", (long)CFArrayGetCount(keep), path,
+	    ok ? "written" : "NOT written, the original is used");
+	CFRelease(keep);
+	CFRelease(p);
+	if (ok) cut = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
+	pthread_mutex_unlock(&lock);
+	return cut;
+}
+
+/* the profile's readers: any NSDictionary read of a .../D94/AVCaptureSession.plist URL gets the cut one */
+static IMP b2l_dict_url_cls, b2l_dict_url_err_cls, b2l_dict_url_inst, b2l_dict_url_err_inst;
+
+static id
+b2l_profile_url(id url)
+{
+	if (url == NULL || CFGetTypeID((CFTypeRef)url) != CFURLGetTypeID()) return url;
+	CFStringRef path = CFURLCopyFileSystemPath((CFURLRef)url, kCFURLPOSIXPathStyle);
+	bool is = path != NULL && CFStringHasSuffix(path, CFSTR("/D94/AVCaptureSession.plist"));
+	if (path != NULL) CFRelease(path);
+	if (!is) return url;
+	CFURLRef cut = b2l_cut_profile((CFURLRef)url);
+	return cut != NULL ? (id)cut : url;
+}
+
+static id b2l_dcls(id self, SEL sel, id url) { return ((id (*)(id, SEL, id))b2l_dict_url_cls)(self, sel, b2l_profile_url(url)); }
+static id b2l_dcls_e(id self, SEL sel, id url, id *e) { return ((id (*)(id, SEL, id, id *))b2l_dict_url_err_cls)(self, sel, b2l_profile_url(url), e); }
+static id b2l_dinst(id self, SEL sel, id url) { return ((id (*)(id, SEL, id))b2l_dict_url_inst)(self, sel, b2l_profile_url(url)); }
+static id b2l_dinst_e(id self, SEL sel, id url, id *e) { return ((id (*)(id, SEL, id, id *))b2l_dict_url_err_inst)(self, sel, b2l_profile_url(url), e); }
+
+static IMP b2l_dict_file_cls, b2l_dict_file_inst;
+
+static id
+b2l_profile_path(id path)
+{
+	if (path == NULL || CFGetTypeID((CFTypeRef)path) != CFStringGetTypeID() ||
+	    !CFStringHasSuffix((CFStringRef)path, CFSTR("/D94/AVCaptureSession.plist"))) return path;
+	CFURLRef u = CFURLCreateWithFileSystemPath(NULL, (CFStringRef)path, kCFURLPOSIXPathStyle, false);
+	CFURLRef cut = u != NULL ? b2l_cut_profile(u) : NULL;
+	if (u != NULL) CFRelease(u);
+	if (cut == NULL) return path;
+	return (id)CFAutorelease(CFURLCopyFileSystemPath(cut, kCFURLPOSIXPathStyle));
+}
+
+static id b2l_fcls(id self, SEL sel, id path) { return ((id (*)(id, SEL, id))b2l_dict_file_cls)(self, sel, b2l_profile_path(path)); }
+static id b2l_finst(id self, SEL sel, id path) { return ((id (*)(id, SEL, id))b2l_dict_file_inst)(self, sel, b2l_profile_path(path)); }
+
+static void
+b2l_profile_hook(void)
+{
+	{
+		Class d = objc_getClass("NSDictionary");
+		Method m;
+		if (d != NULL && b2l_dict_file_cls == NULL && (m = class_getClassMethod(d, sel_registerName("dictionaryWithContentsOfFile:"))) != NULL)
+			b2l_dict_file_cls = method_setImplementation(m, (IMP)b2l_fcls);
+		if (d != NULL && b2l_dict_file_inst == NULL && (m = class_getInstanceMethod(d, sel_registerName("initWithContentsOfFile:"))) != NULL)
+			b2l_dict_file_inst = method_setImplementation(m, (IMP)b2l_finst);
+	}
+	Class d = objc_getClass("NSDictionary");
+	if (d == NULL || b2l_dict_url_cls != NULL) return;
+	Method m;
+	if ((m = class_getClassMethod(d, sel_registerName("dictionaryWithContentsOfURL:"))) != NULL)
+		b2l_dict_url_cls = method_setImplementation(m, (IMP)b2l_dcls);
+	if ((m = class_getClassMethod(d, sel_registerName("dictionaryWithContentsOfURL:error:"))) != NULL)
+		b2l_dict_url_err_cls = method_setImplementation(m, (IMP)b2l_dcls_e);
+	if ((m = class_getInstanceMethod(d, sel_registerName("initWithContentsOfURL:"))) != NULL)
+		b2l_dict_url_inst = method_setImplementation(m, (IMP)b2l_dinst);
+	if ((m = class_getInstanceMethod(d, sel_registerName("initWithContentsOfURL:error:"))) != NULL)
+		b2l_dict_url_err_inst = method_setImplementation(m, (IMP)b2l_dinst_e);
+	say("B2L profile: NSDictionary's URL readers watched for D94/AVCaptureSession.plist");
+}
+
 static id
 b2l_url_for(id self, SEL sel, id name, id ext, id dir)
 {
@@ -461,6 +677,10 @@ b2l_url_for(id self, SEL sel, id name, id ext, id dir)
 		r = ((id (*)(id, SEL, id, id, id))b2l_url_for_resource)(self, sel, name, ext, (id)CFSTR("D94"));
 		if (r != NULL && b2l_res_told < 40) b2l_res_say("URL, found in D94", self, name, ext, (id)CFSTR("D94"));
 	}
+	if (r != NULL && name != NULL && CFEqual((CFStringRef)name, CFSTR("AVCaptureSession"))) {
+		CFURLRef cut = b2l_cut_profile((CFURLRef)r);
+		if (cut != NULL) return (id)cut;
+	}
 	if (r == NULL && b2l_res_told < 40) b2l_res_say("URL", self, name, ext, dir);
 	return r;
 }
@@ -469,6 +689,12 @@ static id
 b2l_path_for(id self, SEL sel, id name, id ext, id dir)
 {
 	id r = ((id (*)(id, SEL, id, id, id))b2l_path_for_resource)(self, sel, name, ext, dir);
+	if (r == NULL && dir == NULL && name != NULL) {
+		r = ((id (*)(id, SEL, id, id, id))b2l_path_for_resource)(self, sel, name, ext, (id)CFSTR("D94"));
+	}
+	if (r != NULL && b2l_res_told < 40 && name != NULL && CFEqual((CFStringRef)name, CFSTR("AVCaptureSession")))
+		b2l_res_say("path, AVCaptureSession asked for", self, name, ext, dir);
+	if (r != NULL) r = b2l_profile_path(r);
 	if (r == NULL && b2l_res_told < 40) b2l_res_say("path", self, name, ext, dir);
 	return r;
 }
@@ -479,6 +705,7 @@ static id
 b2l_url_for2(id self, SEL sel, id name, id ext)
 {
 	id r = ((id (*)(id, SEL, id, id))b2l_url2)(self, sel, name, ext);
+	r = b2l_profile_url(r);
 	if (b2l_res_told < 40) {
 		char n[96] = "-";
 		if (name != NULL) CFStringGetCString((CFStringRef)name, n, sizeof(n), kCFStringEncodingUTF8);
@@ -491,6 +718,7 @@ static id
 b2l_path_for2(id self, SEL sel, id name, id ext)
 {
 	id r = ((id (*)(id, SEL, id, id))b2l_path2)(self, sel, name, ext);
+	r = b2l_profile_path(r);
 	if (b2l_res_told < 40) {
 		char n[96] = "-";
 		if (name != NULL) CFStringGetCString((CFStringRef)name, n, sizeof(n), kCFStringEncodingUTF8);
@@ -547,6 +775,12 @@ b2l_model_name_fix(void)
 		say("B2L model name: not 24B119's CMCapture (%08x %08x), left alone", code[0], code[1]);
 		return;
 	}
+	{
+		void *f = dlsym(RTLD_DEFAULT, "FigMotionGetCameraCharacterizationData");
+		say("B2L motion: FigMotionGetCameraCharacterizationData at %#lx unslid; port fn %s, stream fn %s",
+		    f ? (unsigned long)((uintptr_t)ptrauth_strip(f, ptrauth_key_asia) - slide) : 0UL,
+		    b2l_sid_port ? "hooked" : "not hooked", b2l_sid_stream ? "hooked" : "not hooked");
+	}
 	CFStringRef *name = (CFStringRef *)(0x1ee76f250 + slide);
 	long *once = (long *)(0x1ee76f258 + slide);
 	char was[32] = "nil";
@@ -560,9 +794,102 @@ b2l_model_name_fix(void)
 	}
 }
 
+/*
+ * B2L: D94's FocalLengthCharacterization entries (CameraSetup.plist) give LensID and ActuatorID but no IntegratorID,
+ * which FigMotionProcessingUtilities reads as a number (assert at line 1860, -12783: the camera source pipeline never
+ * ran). The sensor's dictionaries CMCapture hands out get IntegratorID [0] in each entry that has none.
+ */
+
+static id
+b2l_sid_fix(id d)
+{
+	if (d == NULL || CFGetTypeID((CFTypeRef)d) != CFDictionaryGetTypeID()) return d;
+	CFArrayRef flc = CFDictionaryGetValue((CFDictionaryRef)d, CFSTR("FocalLengthCharacterization"));
+	if (flc == NULL || CFGetTypeID(flc) != CFArrayGetTypeID() || CFArrayGetCount(flc) == 0) return d;
+	CFDictionaryRef e0 = CFArrayGetValueAtIndex(flc, 0);
+	if (CFGetTypeID(e0) != CFDictionaryGetTypeID() || CFDictionaryContainsKey(e0, CFSTR("IntegratorID"))) return d;
+	static CFMutableDictionaryRef made;     /* the fixed copy of each dictionary, kept: they are asked for again */
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&lock);
+	if (made == NULL) made = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
+	CFTypeRef fixed = CFDictionaryGetValue(made, d);
+	if (fixed == NULL) {
+		CFMutableDictionaryRef copy = (CFMutableDictionaryRef)CFPropertyListCreateDeepCopy(NULL, (CFDictionaryRef)d,
+		    kCFPropertyListMutableContainers);
+		CFMutableArrayRef arr = (CFMutableArrayRef)CFDictionaryGetValue(copy, CFSTR("FocalLengthCharacterization"));
+		int zero = 0;
+		CFNumberRef z = CFNumberCreate(NULL, kCFNumberIntType, &zero);
+		CFArrayRef one = CFArrayCreate(NULL, (const void **)&z, 1, &kCFTypeArrayCallBacks);
+		for (CFIndex i = 0; i < CFArrayGetCount(arr); i++) {
+			CFMutableDictionaryRef e = (CFMutableDictionaryRef)CFArrayGetValueAtIndex(arr, i);
+			if (CFGetTypeID(e) == CFDictionaryGetTypeID() && !CFDictionaryContainsKey(e, CFSTR("IntegratorID"))) {
+				CFDictionarySetValue(e, CFSTR("IntegratorID"), one);
+			}
+		}
+		CFRelease(one);
+		CFRelease(z);
+		CFDictionarySetValue(made, d, copy);   /* (d is kept alive by CMCapture's parameters, which live on) */
+		CFRelease(copy);
+		fixed = copy;
+		say("B2L camera parameters: IntegratorID [0] added to a sensor's FocalLengthCharacterization");
+	}
+	pthread_mutex_unlock(&lock);
+	return (id)fixed;
+}
+
+static id
+b2l_sid_for_port(id self, SEL sel, id port, id sensor)
+{
+	return b2l_sid_fix(((id (*)(id, SEL, id, id))b2l_sid_port)(self, sel, port, sensor));
+}
+
+static id
+b2l_sid_for_stream(id self, SEL sel, id stream)
+{
+	return b2l_sid_fix(((id (*)(id, SEL, id))b2l_sid_stream)(self, sel, stream));
+}
+
+/* B2L: no segmentation masks here (BWMultiStreamCameraSourceNode.m:5351 asserts on a mask type the stream can't make) */
+static id
+b2l_no_mattes(id self, SEL sel)
+{
+	return (id)CFAutorelease(CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks));
+}
+
+static bool
+b2l_no_masks(id self, SEL sel)
+{
+	return false;
+}
+
 static void
 b2l_cp_hook(const struct mach_header *mh, intptr_t slide)
 {
+	{
+		static bool mattes;
+		Class f = objc_getClass("FigCaptureSourceVideoFormat");
+		Method mm = f && !mattes ? class_getInstanceMethod(f, sel_registerName("supportedSemanticSegmentationMatteTypes")) : NULL;
+		if (mm != NULL) {
+			method_setImplementation(mm, (IMP)b2l_no_mattes);
+			mattes = true;
+		}
+		static bool masks;
+		Class nc = objc_getClass("BWMultiStreamCameraSourceNodeConfiguration");
+		Method e = nc && !masks ? class_getInstanceMethod(nc, sel_registerName("semanticMasksOutputEnabled")) : NULL;
+		Method t = nc && !masks ? class_getInstanceMethod(nc, sel_registerName("enabledSemanticMaskTypes")) : NULL;
+		if (e != NULL && t != NULL) {
+			method_setImplementation(e, (IMP)b2l_no_masks);
+			method_setImplementation(t, (IMP)b2l_no_mattes);
+			masks = true;
+		}
+	}
+	{
+		Class c = objc_getClass("FigCaptureCameraParameters");
+		Method m = c && b2l_sid_port == NULL ? class_getInstanceMethod(c, sel_registerName("sensorIDDictionaryForPortType:sensorIDString:")) : NULL;
+		if (m != NULL) b2l_sid_port = method_setImplementation(m, (IMP)b2l_sid_for_port);
+		m = c && b2l_sid_stream == NULL ? class_getInstanceMethod(c, sel_registerName("sensorIDDictionaryForStream:")) : NULL;
+		if (m != NULL) b2l_sid_stream = method_setImplementation(m, (IMP)b2l_sid_for_stream);
+	}
 	(void)mh; (void)slide;
 	if (b2l_cp_init != NULL) return;
 	Class cp = objc_getClass("FigCaptureCameraParameters");

@@ -28,7 +28,8 @@ void hakios_camera_say(const char *format, ...) __attribute__((format(printf, 1,
 
 static const char *const selectors[] = {
 	"isHDRSupported", "isDeepFusionSupported", "isDeferredPhotoProcessingSupported", "isDigitalFlashSupported",
-	"isGNRHDRSupported", "isSmartStyleRenderingSupported", "isSemanticStyleRenderingSupported",
+	"isGNRHDRSupported", "isSmartStyleRenderingSupported", "isSemanticStyleRenderingSupported", "semanticRenderingSupported",
+	"isPersonalPhotographerSupported",
 };
 #define N (sizeof(selectors) / sizeof(selectors[0]))
 static bool (*originals[N])(id, SEL);

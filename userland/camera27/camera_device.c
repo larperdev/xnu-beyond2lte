@@ -540,8 +540,14 @@ stream_copy_property(CMBaseObjectRef o, CFStringRef key, CFAllocatorRef allocato
 		int id = front ? 0x0714 : s->camera->sensor == HAKIOS_CAMERA_SENSOR_TELE ? 0x0913 : 0x0903;
 		CFMutableDictionaryRef info = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
 		    &kCFTypeDictionaryValueCallBacks);
-		const struct { CFStringRef k; int v; } kv[] = { { CFSTR("sensorID"), id }, { CFSTR("ModuleLensID"), 1 },
-		    { CFSTR("ModuleActuatorID"), front ? 0 : 1 }, { CFSTR("ModuleIntegratorID"), 1 } };
+		/*
+		 * FigMotionGetCameraCharacterizationData (24B119): with ModuleFocusID and ModuleActuatorID both non-zero it
+		 * reads D94's FocalLengthCharacterization the new way (ModuleIDSchemeVersion, LensCoefficients); otherwise
+		 * the old way, by ModuleLensID and LensCoefficient, which D94's tuning has not (-12783).
+		 */
+		const struct { CFStringRef k; int v; } kv[] = { { CFSTR("sensorID"), id }, { CFSTR("ModuleLensID"), 0 },
+		    { CFSTR("ModuleFocusID"), 1 }, { CFSTR("ModuleActuatorID"), 1 }, { CFSTR("ModuleIntegratorID"), 0 },
+		    { CFSTR("ModuleIDSchemeVersion"), 1 } };
 		for (size_t i = 0; i < sizeof(kv) / sizeof(kv[0]); i++) {
 			CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &kv[i].v);
 			CFDictionarySetValue(info, kv[i].k, n);
