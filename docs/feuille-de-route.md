@@ -81,10 +81,11 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 
 ## 4. Lampe et vibreur dans iOS
 
-- [ ] Lampe torche : `/dev/hakios-torch` dans le noyau (S2MPB02, déjà piloté au démarrage, B1L-0356), avec limite
-      de durée et extinction sûre.
-- [ ] Bibliothèque injectée dans `cameracaptured` (service `com.apple.coremedia.flashlight`) : un faux appareil
-      photo dont le niveau de torche va au noyau (modèle : `inject_media.c` de Scion, iOS 16).
+- [x] Lampe torche : `/dev/hakios-torch` dans le noyau (S2MPB02, B1L-0356) (0518) ; bouton du Centre de contrôle
+      présent (0518, `/product/camera` flash) et qui allume la LED (0519, vérifié sur le téléphone).
+- [x] Bibliothèque injectée dans `cameracaptured` : `cam.dylib` de Scion (`userland/camera27`), le niveau de torche
+      va au noyau (0519, vérifié).
+- [ ] Réglage de l'intensité (40 à 100 mA selon le niveau iOS) et plus d'extinction au bout de 30 s (0520, à essayer).
 - [ ] Haptique : trouver le chemin qu'iOS 27 utilise (l'« Actuator » du plug-in audio n'est jamais démarré), le
       brancher sur `/dev/hakios-haptic`.
 - [ ] Essai : bouton lampe du Centre de contrôle, interrupteurs des Réglages, clavier.
@@ -104,13 +105,18 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 ## 7. Micro
 
 - [x] Étapes 3 à 5 : horloges du codec (FLL1 verrouillée), micro alimenté, IN3L allumé, AIF1 prêt (0515).
-- [ ] Étape 6 : `/dev/hakios-mic` (UAIF0 maître, WDMA1 dans un anneau), le micro dans iOS : 0516, à essayer
-      avec Dictaphone.
+- [ ] Étape 6 : `/dev/hakios-mic` (UAIF0 maître, WDMA1 dans un anneau) : 0516. L'extension TCC du micro est
+      donnée depuis 0517, mais Dictaphone n'ouvre toujours pas le micro (iOS démarre la sortie puis s'arrête) ; le
+      journal du plug-in garde les vraies erreurs depuis 0517 pour trouver la cause.
 
 ## 8. Média
 
-- [ ] Appareil photo : capteurs du S10 (device tree), alimentation et identifiant d'abord, puis un flux, puis
-      l'appareil dans `cameracaptured` (modèle : `camera27.c` de Scion). La lampe torche peut passer par lui.
+- [x] App Appareil photo visible (0518, `/arm-io/isp` dans le device tree).
+- [x] L'appareil dans `cameracaptured` : `cam.dylib` de Scion, deux flux (arrière, avant) créés (0519).
+- [ ] `/dev/hakios-camera` donne une mire de test (0519) : à confirmer dans l'app.
+- [ ] Capteur arrière S5K2L4 (I2C0 adresse 0x10, MCLK0, reset gpg2-6, CSIS0) : alimentation et identifiant d'abord,
+      puis un flux RAW10 dans `/dev/hakios-camera` à la place de la mire. Faits relevés : `exynos9820-beyond1lte_camera.dtsi`,
+      `fimc-is-device-module-2l4.c` (LineageOS). Ensuite la caméra avant S5K3J1 (I2C4), puis 3M3 (télé) et 3P9.
 - [ ] Décodage vidéo : bloc MFC du 9820 (état d'alimentation à corriger), firmware, IOMMU, décodage, VideoToolbox.
 
 ## 9. Modem
