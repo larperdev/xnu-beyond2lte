@@ -366,12 +366,10 @@ static void b2l_torch_test(struct b2l_batt_bus *bus, const uint16_t *v)
         off ? "confirmed" : "NOT CONFIRMED", cur_back ? "restored" : "not restored", ctrl, cur);
 }
 /* B1L-0518: /dev/hakios-torch (b2l_audio_seed.h) for iOS's flashlight. The bus found by the probe below, one user at
- * a time; lit at the probe test's current (CUR1 level 1, seen lit by the owner in 0356) whatever level is asked, and
- * dark again after 30 s, as Scion's starlte_torch.c (torch_max_s default) */
+ * a time. No time limit (owner, B1L-0520): at 100 mA at most, as Android's own flashlight */
 static struct b2l_batt_bus *b2l_torch_bus;
 static uint8_t b2l_torch_ctrl0, b2l_torch_cur0;         /* FLED_CTRL1 and FLED_CUR1 as found at boot */
 static IOLock *b2l_torch_lock;
-static thread_call_t b2l_torch_timer;
 static bool b2l_torch_lit;
 static void b2l_torch_dark_locked(const char *why)
 {
@@ -380,12 +378,6 @@ static void b2l_torch_dark_locked(const char *why)
     b2l_torch_set(b2l_torch_bus, TORCH_FLED0 + 2, b2l_torch_cur0);
     b2l_torch_lit = false;
     b2l_diag_record("B2L TORCH: dark (%s)%s\n", why, off ? "" : ", NOT CONFIRMED");
-}
-static void b2l_torch_timeout(thread_call_param_t, thread_call_param_t)
-{
-    IOLockLock(b2l_torch_lock);
-    if (b2l_torch_lit) b2l_torch_dark_locked("on for 30 s");
-    IOLockUnlock(b2l_torch_lock);
 }
 extern "C" int b2l_torch_level(uint32_t level)          /* thousandths; 0 dark */
 {
@@ -404,10 +396,7 @@ extern "C" int b2l_torch_level(uint32_t level)          /* thousandths; 0 dark *
         b2l_torch_lit = true;                            /* also when half done: the dark path puts both back */
         if (!lit) { b2l_torch_dark_locked("not lit"); e = EIO; }
         else {
-            b2l_diag_record("B2L TORCH: lit (level %u of 1000, %u mA), at most 30 s\n", level, step * 20);
-            uint64_t deadline;
-            clock_interval_to_deadline(30, NSEC_PER_SEC, &deadline);
-            if (b2l_torch_timer) thread_call_enter_delayed(b2l_torch_timer, deadline);
+            b2l_diag_record("B2L TORCH: lit (level %u of 1000, %u mA)\n", level, step * 20);
         }
     }
     IOLockUnlock(b2l_torch_lock);
@@ -448,7 +437,6 @@ static void b2l_torch_vib_probe(void)
     if (!(v[TORCH_FLED0 + 0] & 0xc0)) {                  /* the LED as found dark: iOS may drive it */
         b2l_torch_ctrl0 = (uint8_t)v[TORCH_FLED0 + 0]; b2l_torch_cur0 = (uint8_t)v[TORCH_FLED0 + 2];
         b2l_torch_lock = IOLockAlloc();
-        b2l_torch_timer = thread_call_allocate(b2l_torch_timeout, NULL);
         b2l_torch_bus = &bus;
     }
     b2l_diag_record("B2L TORCH: S2MPB02 id=%02x st1=%02x ctrl=%02x | 0x12..0x1d: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
