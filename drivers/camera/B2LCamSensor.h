@@ -64,6 +64,23 @@ static const struct b2l_cs_step b2l_cs_2l4_off[] = {
     B2L_CS_B02(14, 0, 10), B2L_CS_B03(2, 0, 1), B2L_CS_B03(1, 0, 10), B2L_CS_B03(6, 0, 0), B2L_CS_B03(5, 0, 0),
     { CS_MCLK, 0, 0, 0 }, { CS_RESET, 0, 0, 10 }, B2L_CS_B03(4, 0, 100), B2L_CS_B03(3, 0, 10),
 };
+/* S5K3M3, the telephoto ([m3m3] 189-227, OFF 234-280; reset low first: its setpin, 146-152) */
+static const struct b2l_cs_step b2l_cs_3m3_on[] = {
+    { CS_RESET, 0, 0, 0 },
+    { CS_BUCK2, 0, 0x90, 0 },       /* VDD_EXT_1P3_PB02 [vc]: (1300 - 400) / 6.25 = 144 */
+    { CS_SEL, 0, 1, 2000 },         /* gpio_subcam_sel high (gpg4-3) */
+    B2L_CS_B02(11, 0xd8, 0),        /* VDDA_2.8V_SUB: 88 */
+    B2L_CS_B02(3, 0xa4, 0),         /* VDDD_1.05V_SUB: (1050 - 600) / 12.5 = 36 */
+    B2L_CS_B02(12, 0xd8, 2000),     /* VDDAF_2.8V_SUB */
+    B2L_CS_B03(3, 0xac, 100),       /* VDDIO_1.8V_CAM */
+    B2L_CS_B02(7, 0xb0, 100),       /* VDDIO_1.8V_SUB: 48 (power_seq_id 0: no FRONTSUB) */
+    { CS_MCLK, 0, 1, 10 },          /* on_i2c 10, pin 2, MCLK 0 */
+    { CS_RESET, 0, 1, 8000 },
+};
+static const struct b2l_cs_step b2l_cs_3m3_off[] = {
+    { CS_SEL, 0, 0, 9 }, { CS_RESET, 0, 0, 0 }, B2L_CS_B02(12, 0, 9), B2L_CS_B03(3, 0, 0), B2L_CS_B02(7, 0, 0),
+    B2L_CS_B02(11, 0, 0), B2L_CS_B02(3, 0, 0), { CS_MCLK, 0, 0, 0 }, { CS_BUCK2, 0, 0, 0 },
+};
 
 struct b2l_cs_sensor {
     const char *name;
@@ -89,6 +106,9 @@ static const struct b2l_cs_sensor b2l_cs_sensors[] = {
     { "S5K2L4", 1, 0, 37, 0x10, 0x60, 0, 1, false, 0xC0, 6, 0, 0, 4, 1352, 2016, 1512, 30,
       b2l_cs_2l4_on, b2l_cs_2l4_off, B2L_CS_N(b2l_cs_2l4_on), B2L_CS_N(b2l_cs_2l4_off)
       B2L_CS_TAB3(b2l_cs_2l4_tnp, b2l_cs_2l4_global, b2l_cs_2l4_mode) },
+    { "S5K3M3", 4, 2, 33, 0x2D, 0x00, 6, 7, true, 0xC0, 0, 0, 2, 4, 1196, 2016, 1512, 30,
+      b2l_cs_3m3_on, b2l_cs_3m3_off, B2L_CS_N(b2l_cs_3m3_on), B2L_CS_N(b2l_cs_3m3_off)
+      B2L_CS_TAB2(b2l_cs_3m3_global, b2l_cs_3m3_mode) },
 };
 
 static volatile uint8_t *b2l_cs_p0, *b2l_cs_p1, *b2l_cs_top;
