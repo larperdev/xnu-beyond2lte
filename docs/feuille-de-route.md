@@ -56,6 +56,29 @@ Conséquence pour les chantiers 1 et 2 : ce qui est noyau (fréquence du GPU, ca
 corrections propres au pilote actuel (icônes, verrou, fuite côté pilote) ne valent que si elles se retrouvent dans
 le nouveau. Elles sont donc limitées au diagnostic, qui servira à vérifier les nouveaux pilotes.
 
+## Ordre voulu après le micro (propriétaire, 12 décembre 2026)
+
+Le pilote GPU s'arrête là pour l'instant (« le driver marche correctement maintenant »). Après le micro, dans cet
+ordre ; il remplace l'ordre du tableau pour ces chantiers :
+
+1. **Appareil photo principal et lampe torche** (ensemble : iOS allume la torche par le service de l'appareil photo,
+   `cameracaptured`).
+2. Les autres appareils : téléobjectif, grand-angle, puis la caméra frontale.
+3. **Haptique** : les vibrations d'iOS 27 vers `/dev/hakios-haptic`.
+4. **Rotation** (accéléromètre, gyroscope), puis les autres capteurs (lumière et luminosité auto, proximité...).
+5. **Code de verrouillage** (pouvoir en mettre un) et **Dynamic Island**.
+6. **Données mobiles** (modem, SIM : chantier 9).
+7. **Lecteur de carte SD**.
+8. **USB au choix** : mode diagnostic (la console actuelle) ou mode classique, comme un iPhone branché, pour
+   voir les fichiers depuis le PC. Le choix dans une app du téléphone, et un réglage du mode par défaut au
+   démarrage ; on peut passer de l'un à l'autre sans redémarrer.
+9. **Partition data réellement utilisable** : photos enregistrées, téléchargements de Safari, fichiers gardés.
+   Va avec le point 8 (l'accès aux fichiers depuis le PC en dépend).
+
+Référence à étudier pour chacun : **Jesvi-iOS** (github.com/jesvi-eulah/Jesvi-iOS), iOS 16.5 sur les Galaxy
+Exynos 990 (S20 d'abord) : noyau, chargeur, userland. Le 990 est le successeur du 9820 : regarder comment ils ont
+fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
+
 ## 4. Lampe et vibreur dans iOS
 
 - [ ] Lampe torche : `/dev/hakios-torch` dans le noyau (S2MPB02, déjà piloté au démarrage, B1L-0356), avec limite
@@ -80,8 +103,9 @@ le nouveau. Elles sont donc limitées au diagnostic, qui servira à vérifier le
 
 ## 7. Micro
 
-- [ ] Étape 3 : horloges du codec (FLL). Étape 4 : niveau du micro dans le journal.
-- [ ] Étape 5 : quelques secondes enregistrées vers le Mac. Étape 6 : `/dev/hakios-mic`, le micro dans iOS.
+- [x] Étapes 3 à 5 : horloges du codec (FLL1 verrouillée), micro alimenté, IN3L allumé, AIF1 prêt (0515).
+- [ ] Étape 6 : `/dev/hakios-mic` (UAIF0 maître, WDMA1 dans un anneau), le micro dans iOS : 0516, à essayer
+      avec Dictaphone.
 
 ## 8. Média
 
