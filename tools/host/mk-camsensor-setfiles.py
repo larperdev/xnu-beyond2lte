@@ -26,6 +26,7 @@ BASE = ('https://raw.githubusercontent.com/LineageOS/android_kernel_samsung_exyn
 FILES = {
     'fimc-is-cis-2l4-setA.h': '858bcedcff68dcd4671a09234a959a36a82ded6b5903ca6f07fa448c95362c7b',
     'fimc-is-cis-3m3-setA.h': 'f1f2c003e0dee60525a6b5bfe35a17a06969d56aa090102f5479fb0ab6130c34',
+    'fimc-is-cis-3p9-setA.h': '59e9e8cb37226cf3b25400e3180f6a0ab8d96ceada3164a0b3fa5a89156afac5',
 }
 # (output name, source file, Samsung's array)
 TABLES = [
@@ -34,6 +35,8 @@ TABLES = [
     ('b2l_cs_2l4_mode', 'fimc-is-cis-2l4-setA.h', 'sensor_2l4_setfile_A_2016x1512_30fps'),
     ('b2l_cs_3m3_global', 'fimc-is-cis-3m3-setA.h', 'sensor_3m3_setfile_A_Global'),
     ('b2l_cs_3m3_mode', 'fimc-is-cis-3m3-setA.h', 'sensor_3m3_setfile_A_2016x1512_30fps'),
+    ('b2l_cs_3p9_global', 'fimc-is-cis-3p9-setA.h', 'sensor_3p9_setfile_A_Global'),
+    ('b2l_cs_3p9_mode', 'fimc-is-cis-3p9-setA.h', 'sensor_3p9_setfile_A_2304x1728_60fps'),
 ]
 MODES = {'I2C_MODE_BURST_ADDR': 0xF0000001, 'I2C_MODE_BURST_DATA': 0xF0000002, 'I2C_MODE_DELAY': 0xF0000003}
 

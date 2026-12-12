@@ -81,6 +81,20 @@ static const struct b2l_cs_step b2l_cs_3m3_off[] = {
     { CS_SEL, 0, 0, 9 }, { CS_RESET, 0, 0, 0 }, B2L_CS_B02(12, 0, 9), B2L_CS_B03(3, 0, 0), B2L_CS_B02(7, 0, 0),
     B2L_CS_B02(11, 0, 0), B2L_CS_B02(3, 0, 0), { CS_MCLK, 0, 0, 0 }, { CS_BUCK2, 0, 0, 0 },
 };
+/* S5K3P9, the ultra-wide ([m3p9] 215-234, OFF 236-258; no gpio_subcam_sel in its node, power_seq_id 0) */
+static const struct b2l_cs_step b2l_cs_3p9_on[] = {
+    { CS_BUCK2, 0, 0x90, 0 },
+    { CS_RESET, 0, 0, 0 },
+    B2L_CS_B02(15, 0xd8, 0),        /* VDDA_2.8V_WIDESUB */
+    B2L_CS_B02(4, 0xa4, 0),         /* VDDD_1.05V_WIDESUB */
+    B2L_CS_B02(8, 0xb0, 10),        /* VDDIO_1.8V_WIDESUB; on_i2c 10 */
+    { CS_RESET, 0, 1, 0 },          /* sen_rst high before MCLK, as Samsung has it */
+    { CS_MCLK, 0, 1, 1100 },
+};
+static const struct b2l_cs_step b2l_cs_3p9_off[] = {
+    { CS_RESET, 0, 0, 0 }, B2L_CS_B02(8, 0, 0), B2L_CS_B02(4, 0, 0), B2L_CS_B02(15, 0, 0), { CS_MCLK, 0, 0, 0 },
+    { CS_BUCK2, 0, 0, 0 },
+};
 
 struct b2l_cs_sensor {
     const char *name;
@@ -109,6 +123,9 @@ static const struct b2l_cs_sensor b2l_cs_sensors[] = {
     { "S5K3M3", 4, 2, 33, 0x2D, 0x00, 6, 7, true, 0xC0, 0, 0, 2, 4, 1196, 2016, 1512, 30,
       b2l_cs_3m3_on, b2l_cs_3m3_off, B2L_CS_N(b2l_cs_3m3_on), B2L_CS_N(b2l_cs_3m3_off)
       B2L_CS_TAB2(b2l_cs_3m3_global, b2l_cs_3m3_mode) },
+    { "S5K3P9", 3, 4, 40, 0x2D, 0x60, 2, 3, false, 0x80, 3, 3, 1, 4, 2054, 2304, 1728, 60,
+      b2l_cs_3p9_on, b2l_cs_3p9_off, B2L_CS_N(b2l_cs_3p9_on), B2L_CS_N(b2l_cs_3p9_off)
+      B2L_CS_TAB2(b2l_cs_3p9_global, b2l_cs_3p9_mode) },
 };
 
 static volatile uint8_t *b2l_cs_p0, *b2l_cs_p1, *b2l_cs_top;
