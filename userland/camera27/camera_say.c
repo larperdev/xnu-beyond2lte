@@ -45,8 +45,19 @@ hakios_camera_say(const char *format, ...)
 	 * iOS 27 (tools/ios27/camera): cameracaptured's standard error goes nowhere, so the lines go to the console, which
 	 * the kernel keeps in its log (as the status bar's c.dylib does in SpringBoard)
 	 */
-	static int console = -1;
+	static int console = -1, file = -2;
 
+	/* B2L: the console drops lines in bursts; a copy goes to cameracaptured's temporary folder, pulled over USB */
+	static int tries;
+	if (file < 0 && tries++ < 2000) {   /* the temporary folder may not be there yet at the first lines */
+		char path[1024];
+		size_t m = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof(path));
+		file = m > 0 && m < sizeof(path) - 16 && strlcat(path, "b2l-cam.log", sizeof(path)) < sizeof(path) ?
+		    open(path, O_WRONLY | O_CREAT | O_APPEND, 0644) : -1;
+	}
+	if (file >= 0) {
+		(void)write(file, line, (size_t)n);
+	}
 	if (console < 0) {
 		console = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
 	}

@@ -562,6 +562,24 @@ stream_copy_property(CMBaseObjectRef o, CFStringRef key, CFAllocatorRef allocato
 		value = CFRetain(CFSTR("Apple Inc."));
 	} else if (key_is(key, "SupportedFormatsArray")) {
 		value = CFRetain(s->formats);
+		static int told;
+		if (told++ < 4) {
+			CFIndex n = s->formats ? CFArrayGetCount(s->formats) : -1;
+			say("B2L formats: SupportedFormatsArray asked: %ld formats", (long)n);
+			for (CFIndex i = 0; i < n && i < 8; i++) {
+				CFDictionaryRef f = CFArrayGetValueAtIndex(s->formats, i);
+				int w = 0, h = 0, b = 0;
+				double fps = 0;
+				CFNumberRef x;
+				if ((x = CFDictionaryGetValue(f, CFSTR("SensorWidth")))) CFNumberGetValue(x, kCFNumberIntType, &w);
+				if ((x = CFDictionaryGetValue(f, CFSTR("SensorHeight")))) CFNumberGetValue(x, kCFNumberIntType, &h);
+				if ((x = CFDictionaryGetValue(f, CFSTR("VideoMaxFrameRate")))) CFNumberGetValue(x, kCFNumberDoubleType, &fps);
+				if ((x = CFDictionaryGetValue(f, CFSTR("SIFRBinningFactor")))) CFNumberGetValue(x, kCFNumberIntType, &b);
+				CFBooleanRef sifr = CFDictionaryGetValue(f, CFSTR("SIFREnabled"));
+				say("B2L formats:  %ld: %dx%d at %.0f, SIFR %s, binning %d, %ld keys", (long)i, w, h, fps,
+				    sifr == kCFBooleanTrue ? "on" : sifr ? "off" : "none", b, (long)CFDictionaryGetCount(f));
+			}
+		}
 	} else if (key_is(key, "FormatIndex")) {
 		value = number_i(s->format_index);
 	} else if (key_is(key, "MinimumFrameRate")) {

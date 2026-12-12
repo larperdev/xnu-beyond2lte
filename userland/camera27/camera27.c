@@ -559,6 +559,7 @@ b2l_cut_profile(CFURLRef original)
 			CFDictionarySetValue(ms, CFSTR("AVCaptureDeviceFormats"), df);
 			CFDictionarySetValue(ms, CFSTR("AVCaptureSessionPresets"), pre);
 			CFDictionarySetValue(dev, CFSTR("MultiStream"), ms);
+			CFDictionaryRemoveValue(dev, CFSTR("deviceInfoBase"));   /* the front camera's base would add its formats back */
 			b2l_set_num(dev, CFSTR("stillImageNoiseReductionAndFusionScheme"), 0);
 			CFArrayAppendValue(keep, dev);
 			CFRelease(sf); CFRelease(photo); CFRelease(df); CFRelease(pre); CFRelease(ms);

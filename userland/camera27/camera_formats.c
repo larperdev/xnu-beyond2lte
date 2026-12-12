@@ -53,9 +53,17 @@ static const struct n104_format {
 	int             fes_width, fes_height;  /* FrontEndScalerOutputWidth, ...Height (0: no front-end scaler) */
 	int             sifr_binning;           /* SIFRBinningFactor (0: not given) */
 } n104[] = {
+	/* D94's own (CMCapture.framework/D94/AVCaptureSession.plist, 24B119, FigCaptureStreamFormats) */
+	{ 1, "Photo", 4224, 3024, 60, true, 0, 0, 0 },                          /* 12MP, 8MP: AVCaptureSessionPresetPhoto */
+	{ 1, "Video-30", 4224, 2640, 30, true, 0, 0, 2 },
+	{ 1, "Video-60", 4224, 2640, 60, true, 0, 0, 2 },
+	/* the front camera's: D94/FrontCamera-DeviceInfoBase.plist, which its AVCaptureSession.plist entry inherits */
+	{ 2, "Photo", 4032, 3024, 30, true, 0, 0, 0 },                          /* 12MP: AVCaptureSessionPresetPhoto */
+	{ 2, "Video-30", 4032, 2528, 30, true, 0, 0, 0 },                       /* UHD30 */
+	{ 2, "Video-60", 4032, 2528, 60, false, 0, 0, 0 },
 	/* the one format of camera27.c's cut D94 profile (b2l_cut_profile): the sensor's size, 30 a second, no SIFR */
-	{ 1, "Photo", 4224, 3024, 30, false, 0, 0, 0 },
-	{ 2, "Photo", 4032, 3024, 30, false, 0, 0, 0 },
+	{ 1, "Photo (cut profile)", 4224, 3024, 30, false, 0, 0, 0 },
+	{ 2, "Photo (cut profile)", 4032, 3024, 30, false, 0, 0, 0 },
 };
 
 static void
@@ -152,7 +160,7 @@ scioncam_n104_formats(uint32_t sensor, const char *camera, double fov, scioncam_
 		for (size_t j = 0; j < i; j++) {
 			same |= n104[j].sensor == sensor && n104[j].width == e->width && n104[j].height == e->height &&
 			    n104[j].fps == e->fps && n104[j].sifr == e->sifr && n104[j].fes_width == e->fes_width &&
-			    n104[j].fes_height == e->fes_height;
+			    n104[j].fes_height == e->fes_height && n104[j].sifr_binning == e->sifr_binning;
 		}
 		if (same) {
 			continue;
