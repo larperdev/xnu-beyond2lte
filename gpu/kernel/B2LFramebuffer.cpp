@@ -743,10 +743,6 @@ AppleCLCD::swap(const uint8_t *rec)
 			OSSafeReleaseNULL(s);
 			continue;
 		}
-		if (b2l_zc_show(fPhys, fRowBytes)) {   /* a copy goes to the panel memory: the display reads that again */
-			b2l_zc_hold(NULL);
-			b2l_zc_note_shown(0);   /* B1L-0486: the panel memory: copies, nothing busy */
-		}
 		uintptr_t src = s->kernelAddress();
         if(src && s->memory && s->bytesPerElement==4 && s->elementWidth==1 && s->elementHeight==1 &&
             B2L_FB_IS_BGRA(s->pixelFormat)) {
@@ -766,6 +762,12 @@ AppleCLCD::swap(const uint8_t *rec)
             s->cpuUsed();   /* B1L-0351: its lines are in the caches now */
             IOLockUnlock(fLock);
         }
+		/* the display goes to the panel memory only once the copy is in it: shown first, the 64 ms copy was seen
+		 * over the previous frame (flicker, rectangles), every other frame with mali-metal and PanVK */
+		if (b2l_zc_show(fPhys, fRowBytes)) {
+			b2l_zc_hold(NULL);
+			b2l_zc_note_shown(0);   /* B1L-0486: the panel memory: copies, nothing busy */
+		}
 
 		s->release();
 	}
