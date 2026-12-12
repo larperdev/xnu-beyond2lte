@@ -124,6 +124,16 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 - [ ] Relever le modem du S10 (Shannon, interface CP, firmware) et ce que Scion a pour le S9.
 - [ ] Démarrage du modem, puis SIM, puis données, puis appels et SMS, chacun vers le service iOS qu'il attend.
 
+## 10. Veille, chauffe et économie (propriétaire, 12 décembre 2026)
+
+- [ ] Vraie veille écran éteint : aujourd'hui iOS assombrit seulement l'écran, il ne l'éteint jamais. Couper le
+      panneau et le rétroéclairage (DECON, DSI), puis laisser les cœurs dormir ; réveil par le bouton.
+- [ ] Chauffe : mesurer températures et fréquences (CPU, GPU) au repos et en usage, trouver ce qui tourne pour rien.
+- [ ] Optimisations CPU : régulation de fréquence et mise en veille des cœurs (DVFS, idle) ; relever ce que Scion a
+      fait pour le S9.
+- [ ] Services inutiles sur ce téléphone : relever ceux que Scion a enlevés ou désactivés pour le S9, mesurer ceux qui
+      consomment du CPU ici (journal, `uiperf`), les couper s'ils ne servent pas.
+
 ## Applications (au fil de l'eau)
 
 - [ ] Météo : capture pendant l'ouverture ; les données exigent FairPlay (HakiOS : pas contournable).
