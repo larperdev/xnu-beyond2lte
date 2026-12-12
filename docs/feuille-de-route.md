@@ -113,10 +113,12 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 
 - [x] App Appareil photo visible (0518, `/arm-io/isp` dans le device tree).
 - [x] L'appareil dans `cameracaptured` : `cam.dylib` de Scion, deux flux (arrière, avant) créés (0519).
-- [ ] `/dev/hakios-camera` donne une mire de test (0519) ; le pipeline de capture tourne (0521 : profil D94 allégé,
+- [x] `/dev/hakios-camera` donne une mire de test (0519) ; le pipeline de capture tourne (0521 : profil D94 allégé,
       `cameracaptured` dans `mtl2-clients`, alignement d'affichage en dictionnaire, préchargement des shaders sauté).
-      Viseur encore noir : le stitcher d'aperçu copie une zone source de 0x0 au centre de l'image
-      (`BWPreviewStitcherRenderer renderStitchedPixelBuffer`), cause pas encore trouvée.
+      La mire s'affiche dans le viseur (0522, saccadée) : le stitcher plafonnait son agrandissement à la limite du
+      scaler `AppleM2ScalerCSCDriver`, absent sur iOS (zone source 0x0) ; le scaler CPU de Scion (MIT-0) le remplace.
+- [ ] Le vrai capteur S5K2L4 dans `/dev/hakios-camera` (CSIS0, D-PHY, WDMA, RAW10) : portage du pilote 9810 de Scion
+      au 9820, en cours dans la session capteurs.
 - [ ] Capteur arrière S5K2L4 (I2C0 adresse 0x10, MCLK0, reset gpg2-6, CSIS0) : alimentation et identifiant d'abord,
       puis un flux RAW10 dans `/dev/hakios-camera` à la place de la mire. Faits relevés : `exynos9820-beyond1lte_camera.dtsi`,
       `fimc-is-device-module-2l4.c` (LineageOS). Ensuite la caméra avant S5K3J1 (I2C4), puis 3M3 (télé) et 3P9.
