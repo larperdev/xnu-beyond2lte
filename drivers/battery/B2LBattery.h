@@ -57,6 +57,13 @@ static const struct b2l_i2c_reg b2l_torch_regs[TORCH_COUNT] = {
     { 0x59, 0x12, 1 }, { 0x59, 0x13, 1 }, { 0x59, 0x14, 1 }, { 0x59, 0x15, 1 }, { 0x59, 0x16, 1 }, { 0x59, 0x17, 1 },
     { 0x59, 0x18, 1 }, { 0x59, 0x19, 1 }, { 0x59, 0x1a, 1 }, { 0x59, 0x1b, 1 }, { 0x59, 0x1c, 1 }, { 0x59, 0x1d, 1 },
 };
+/* B1L-0520, camera step 1: S2MPB03 (0x56), the rear camera's PMIC (exynos9820-beyond1lte_common.dtsi hsi2c_42; registers
+ * from drivers/regulator/s2mpb03.c and s2mpb03.h): PMIC_ID, STATUS, CTRL, LDO1..7_CTRL (bit 7 on, [5:0] voltage), SLEW1/2 */
+enum { CAMPMIC_ID, CAMPMIC_LDO1 = 3, CAMPMIC_COUNT = 12 };
+static const struct b2l_i2c_reg b2l_campmic_regs[CAMPMIC_COUNT] = {
+    { 0x56, 0x00, 1 }, { 0x56, 0x01, 1 }, { 0x56, 0x02, 1 }, { 0x56, 0x03, 1 }, { 0x56, 0x04, 1 }, { 0x56, 0x05, 1 },
+    { 0x56, 0x06, 1 }, { 0x56, 0x07, 1 }, { 0x56, 0x08, 1 }, { 0x56, 0x09, 1 }, { 0x56, 0x0a, 1 }, { 0x56, 0x0b, 1 },
+};
 enum { BATT_OK, BATT_NACK, BATT_STUCK };
 /* Line 0 is SCL, line 1 SDA. Each is a pin of a GPIO bank (CON +0, 4 bits a pin; DAT +4, 1 bit a pin): they may share one. */
 struct b2l_batt_bus {
@@ -396,7 +403,14 @@ extern "C" int b2l_torch_level(uint32_t level)          /* thousandths; 0 dark *
         b2l_torch_lit = true;                            /* also when half done: the dark path puts both back */
         if (!lit) { b2l_torch_dark_locked("not lit"); e = EIO; }
         else {
-            b2l_diag_record("B2L TORCH: lit (level %u of 1000, %u mA)\n", level, step * 20);
+            /* B1L-0520: 0519 logged "lit" each time while the owner saw the LED stay dark after the first minute: the
+             * chip's own state right after, to tell a refused order from a protection (ST1, CTRL, FLED 0x12..0x1d) */
+            uint16_t v[TORCH_COUNT] = { 0 };
+            unsigned at;
+            int err = b2l_batt_round(b2l_torch_bus, v, &at);
+            b2l_diag_record("B2L TORCH: lit (level %u of 1000, %u mA); chip %s: st1=%02x ctrl=%02x fled %02x %02x %02x %02x\n",
+                level, step * 20, err == BATT_OK ? "read" : "NOT read", v[TORCH_ST1], v[TORCH_CTRL],
+                v[TORCH_FLED0], v[TORCH_FLED0 + 1], v[TORCH_FLED0 + 2], v[TORCH_FLED0 + 3]);
         }
     }
     IOLockUnlock(b2l_torch_lock);
@@ -443,6 +457,36 @@ static void b2l_torch_vib_probe(void)
         v[TORCH_ID], v[TORCH_ST1], v[TORCH_CTRL], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14]);
 }
 
+/* B1L-0520, camera step 1, read only: the S2MPB03 over gpm6-0 (SCL) and gpm7-0 (SDA), ALIVE pins (hsi2c42_bus in
+ * exynos9820-pinctrl.dtsi, function 3 = the CMGP I2C, which nothing drives here), bit-banged like the battery's gpm12/13.
+ * Each LDO as "name on/off mV": LDO1,2,4 700 mV + 12.5 mV a step, LDO3 700 + 25, LDO5-7 1800 + 25 (s2mpb03.c). */
+static void b2l_campmic_probe(volatile uint8_t *alive)
+{
+    uint32_t on = 1;
+    PE_parse_boot_argn("b2l_cam", &on, sizeof(on));
+    if (!on || !alive) return;
+    static struct b2l_batt_bus bus;
+    bus.pins = alive; bus.off[0] = 0xC0; bus.off[1] = 0xE0; bus.pin[0] = bus.pin[1] = 0;
+    bus.regs = b2l_campmic_regs; bus.count = CAMPMIC_COUNT;
+    b2l_pin_log(alive, 0xC0, 0, "CAM gpm6-0 pmic scl");
+    b2l_pin_log(alive, 0xE0, 0, "CAM gpm7-0 pmic sda");
+    uint16_t v[CAMPMIC_COUNT];
+    unsigned at;
+    int err = b2l_batt_round(&bus, v, &at);
+    if (err != BATT_OK) {
+        b2l_diag_record("B2L CAM: S2MPB03 read %u failed (%s)\n", at, err == BATT_STUCK ? "bus held" : "no ack");
+        return;
+    }
+    static const char *const names[7] = { "1.0V_CAM", "1.1V_CAM", "IO_1.8V_CAM", "RET_1.0V_CAM", "2.4V_CAM", "2.8V_CAM", "VM_2.8V_OIS" };
+    static const unsigned base[7] = { 700, 700, 700, 700, 1800, 1800, 1800 }, step10[7] = { 125, 125, 250, 125, 250, 250, 250 };
+    b2l_diag_record("B2L CAM: S2MPB03 id=%02x status=%02x ctrl=%02x slew=%02x %02x\n", v[0], v[1], v[2], v[10], v[11]);
+    for (unsigned i = 0; i < 7; ++i) {
+        uint16_t r = v[CAMPMIC_LDO1 + i];
+        b2l_diag_record("B2L CAM: LDO%u %s %s %u mV (raw %02x)\n", i + 1, names[i], (r & 0x80) ? "on" : "off",
+            base[i] + (r & 0x3f) * step10[i] / 10, r);
+    }
+}
+
 /* B1L-0357: the MAX77705 bus is shared by the battery thread and the vibrator's: one at a time. */
 static struct b2l_batt_bus b2l_max_bus;
 static IOLock *b2l_max_lock;
@@ -476,6 +520,7 @@ static void b2l_batt_thread(void *, wait_result_t)
         b2l_batt_rd(bus.pins, B2L_BATT_SCL), b2l_batt_rd(bus.pins, B2L_BATT_SCL + 4), b2l_batt_rd(bus.pins, B2L_BATT_SCL + 8),
         b2l_batt_rd(bus.pins, B2L_BATT_SDA), b2l_batt_rd(bus.pins, B2L_BATT_SDA + 4), b2l_batt_rd(bus.pins, B2L_BATT_SDA + 8));
     b2l_torch_vib_probe();
+    b2l_campmic_probe(bus.pins);                         /* B1L-0520: the same ALIVE pins page */
     if (b2l_max_lock) b2l_haptic_start();
     b2l_usb_probe();
     unsigned failures = 0, good = 0, quiet = 0, last = ~0u;
