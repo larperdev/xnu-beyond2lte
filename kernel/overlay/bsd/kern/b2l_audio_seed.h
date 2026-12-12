@@ -76,6 +76,43 @@ static const struct cdevsw b2l_haud_cdevsw = {
 	.d_reserved_2 = eno_putc, .d_type = 0,
 };
 
+/* B1L-0516: /dev/hakios-mic, 0666: read() gives s16 mono 48 kHz from the main microphone (B2LMic.h), never waits;
+ * the capture runs while the device is open */
+extern int b2l_mic_open(void);
+extern void b2l_mic_close(void);
+extern uint32_t b2l_mic_take(int16_t *out, uint32_t max);
+static int
+b2l_hmic_open(__unused dev_t dev, __unused int flags, __unused int devtype, __unused struct proc *p)
+{
+	return b2l_mic_open();
+}
+static int
+b2l_hmic_close(__unused dev_t dev, __unused int flags, __unused int devtype, __unused struct proc *p)
+{
+	b2l_mic_close();
+	return 0;
+}
+static int
+b2l_hmic_read(__unused dev_t dev, struct uio *uio, __unused int ioflag)
+{
+	int16_t buf[512];
+	while (uio_resid(uio) >= 2) {
+		user_ssize_t want = uio_resid(uio) / 2;
+		uint32_t n = b2l_mic_take(buf, want > 512 ? 512 : (uint32_t)want);
+		if (n == 0) break;
+		int e = uiomove((caddr_t)buf, (int)(n * 2), uio);
+		if (e) return e;
+	}
+	return 0;
+}
+static const struct cdevsw b2l_hmic_cdevsw = {
+	.d_open = b2l_hmic_open, .d_close = b2l_hmic_close, .d_read = b2l_hmic_read,
+	.d_write = eno_rdwrt, .d_ioctl = eno_ioctl, .d_stop = eno_stop,
+	.d_reset = eno_reset, .d_ttys = NULL, .d_select = eno_select,
+	.d_mmap = eno_mmap, .d_strategy = eno_strat, .d_reserved_1 = eno_getc,
+	.d_reserved_2 = eno_putc, .d_type = 0,
+};
+
 /* B1L-0357: /dev/hakios-haptic, 0666: s16 mono 48 kHz from the plug-in's Actuator; its peak goes to B2LHaptic.h */
 extern void b2l_haptic_feed(uint32_t peak, uint32_t frames);
 static int
@@ -110,6 +147,9 @@ b2l_audio_seed(vfs_context_t ctx)
 	int hmaj = cdevsw_add(-1, &b2l_hhap_cdevsw);
 	void *hnode = hmaj < 0 ? NULL : devfs_make_node(makedev(hmaj, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-haptic");
 	printf("B2L HAPTIC: /dev/hakios-haptic major=%d node=%d\n", hmaj, hnode != NULL);
+	int mmaj = cdevsw_add(-1, &b2l_hmic_cdevsw);
+	void *mnode = mmaj < 0 ? NULL : devfs_make_node(makedev(mmaj, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-mic");
+	printf("B2L MIC: /dev/hakios-mic major=%d node=%d\n", mmaj, mnode != NULL);
 	int major = cdevsw_add(-1, &b2l_haud_cdevsw);
 	void *node = major < 0 ? NULL : devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-audio");
 	int e = 0, moved = 0;
