@@ -47,6 +47,23 @@ struct b2l_cs_step { uint8_t kind, reg, value; uint16_t us; };
 #define B2L_CS_B03(n, v, us)  { CS_B03, (uint8_t)(2 + (n)), (v), (us) }       /* S2MPB03 LDOn, CTRL value */
 #define B2L_CS_B02(n, v, us)  { CS_B02, (uint8_t)(0x1D + (n)), (v), (us) }    /* S2MPB02 LDOn */
 
+/* S5K2L4, the wide camera ([m2l4] NORMAL ON 270-301, OFF 328-364; OIS lines left out) */
+static const struct b2l_cs_step b2l_cs_2l4_on[] = {
+    { CS_RESET, 0, 0, 0 },          /* sen_rst low */
+    B2L_CS_B03(4, 0x9a, 1),         /* VDDD_RET_1.0V_CAM, SET_PIN_VOLTAGE 1025000: (1025 - 700) / 12.5 = 26 */
+    B2L_CS_B03(6, 0xa8, 0),         /* VDDA_2.8V_CAM: (2800 - 1800) / 25 = 40 */
+    B2L_CS_B03(5, 0x98, 1),         /* VDDA_2.4V_CAM: 24 */
+    B2L_CS_B03(1, 0x9c, 1),         /* VDDD_1.0V_CAM, 1.05 V [cmn]: 28 */
+    B2L_CS_B02(14, 0xec, 1),        /* VDDAF_COMMON_CAM 3.3 V: (3300 - 600) / 25 = 108 */
+    B2L_CS_B03(3, 0xac, 1),         /* VDDIO_1.8V_CAM: (1800 - 700) / 25 = 44 */
+    B2L_CS_B03(2, 0xa0, 1000),      /* VDDQ_1.1V_CAM: 32 */
+    { CS_MCLK, 0, 1, 1500 },        /* on_i2c, pin 2 (sensor_mclk0_fn), MCLK */
+    { CS_RESET, 0, 1, 3000 },       /* sen_rst high */
+};
+static const struct b2l_cs_step b2l_cs_2l4_off[] = {
+    B2L_CS_B02(14, 0, 10), B2L_CS_B03(2, 0, 1), B2L_CS_B03(1, 0, 10), B2L_CS_B03(6, 0, 0), B2L_CS_B03(5, 0, 0),
+    { CS_MCLK, 0, 0, 0 }, { CS_RESET, 0, 0, 10 }, B2L_CS_B03(4, 0, 100), B2L_CS_B03(3, 0, 10),
+};
 
 struct b2l_cs_sensor {
     const char *name;
@@ -69,6 +86,9 @@ struct b2l_cs_sensor {
 #define B2L_CS_TAB2(b, c)
 #endif
 static const struct b2l_cs_sensor b2l_cs_sensors[] = {
+    { "S5K2L4", 1, 0, 37, 0x10, 0x60, 0, 1, false, 0xC0, 6, 0, 0, 4, 1352, 2016, 1512, 30,
+      b2l_cs_2l4_on, b2l_cs_2l4_off, B2L_CS_N(b2l_cs_2l4_on), B2L_CS_N(b2l_cs_2l4_off)
+      B2L_CS_TAB3(b2l_cs_2l4_tnp, b2l_cs_2l4_global, b2l_cs_2l4_mode) },
 };
 
 static volatile uint8_t *b2l_cs_p0, *b2l_cs_p1, *b2l_cs_top;

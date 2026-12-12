@@ -24,9 +24,13 @@ COMMIT = '5d7843bef4015ba4bc1d4d65e368cb9b31c62f2d'   # lineage-22.2, 12 Decembe
 BASE = ('https://raw.githubusercontent.com/LineageOS/android_kernel_samsung_exynos9820/' + COMMIT +
         '/drivers/media/platform/exynos/fimc-is2/sensor/module_framework/cis/')
 FILES = {
+    'fimc-is-cis-2l4-setA.h': '858bcedcff68dcd4671a09234a959a36a82ded6b5903ca6f07fa448c95362c7b',
 }
 # (output name, source file, Samsung's array)
 TABLES = [
+    ('b2l_cs_2l4_tnp', 'fimc-is-cis-2l4-setA.h', 'sensor_2l4_setfile_A_Reset_TnP'),
+    ('b2l_cs_2l4_global', 'fimc-is-cis-2l4-setA.h', 'sensor_2l4_setfile_A_Global'),
+    ('b2l_cs_2l4_mode', 'fimc-is-cis-2l4-setA.h', 'sensor_2l4_setfile_A_2016x1512_30fps'),
 ]
 MODES = {'I2C_MODE_BURST_ADDR': 0xF0000001, 'I2C_MODE_BURST_DATA': 0xF0000002, 'I2C_MODE_DELAY': 0xF0000003}
 
