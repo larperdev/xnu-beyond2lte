@@ -63,6 +63,7 @@
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <pthread.h>
+#include <ptrauth.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -74,6 +75,7 @@
 #include "camera_trace.h"
 
 static void b2l_res_watch(void);
+static void b2l_model_name_fix(void);
 
 #define PROGRAM         "cameracaptured"
 #define APP             "Camera"        /* Camera.app's executable, where the record names it (the trace only) */
@@ -393,6 +395,9 @@ scion_camera_init(void)
 		    get == NULL ? " (CelestialGetModelSpecificName not found)" : "");
 		/* and the lookup FigCaptureModelSpecificSupport.m makes (CMCapture's bundle, the model's folder), later and off the
 		 * loader's lock */
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_global_queue(0, 0), ^{
+			b2l_model_name_fix();
+		});
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
 			char url[256] = "none", bid[128] = "none";
 			CFBundleRef bundle = CFBundleGetBundleWithIdentifier(CFSTR("com.apple.cmcapture"));
@@ -517,14 +522,62 @@ b2l_cp_init_logged(id self, SEL sel)
 	return r;
 }
 
+/*
+ * B2L: CMCapture's own model name (24B119: a once-made string at 0x1ee76f250, its once token at 0x1ee76f258, made by
+ * the block at 0x1b05e6cf0 from the identity, "AP" or "DEV" taken off) is what it looks its D94/ plists up by, and the
+ * key +[FigCaptureCameraParameters sharedInstance] files its parameters under. Here it came out nil: the plists were
+ * asked for with no folder and sharedInstance put a nil key in its dictionary (cameracaptured aborted). Before it is
+ * made, it is set to "D94". The cache's slide is taken from +[FigCaptureCameraParameters sharedInstance]
+ * (0x1b0653868 in 24B119); any other build is left alone.
+ */
+static void
+b2l_model_name_fix(void)
+{
+	Class cp = objc_getClass("FigCaptureCameraParameters");
+	IMP imp = cp ? method_getImplementation(class_getClassMethod(cp, sel_registerName("sharedInstance"))) : NULL;
+	if (imp == NULL) {
+		say("B2L model name: FigCaptureCameraParameters not found, left alone");
+		return;
+	}
+	uintptr_t slide = (uintptr_t)ptrauth_strip((void *)imp, ptrauth_key_asia) - 0x1b0653868;
+	uint32_t *code = (uint32_t *)(0x1b05e6d90 + slide);
+	/* the block's "adrp x8, page of the name; str x0, [x8, #592]" (24B119): checked before anything is written */
+	if (((uintptr_t)code & 0xfff) != (0x1b05e6d90 & 0xfff) || (code[1] & 0xffc003ff) != 0xf9000100 ||
+	    ((code[1] >> 10) & 0xfff) != 592 / 8) {
+		say("B2L model name: not 24B119's CMCapture (%08x %08x), left alone", code[0], code[1]);
+		return;
+	}
+	CFStringRef *name = (CFStringRef *)(0x1ee76f250 + slide);
+	long *once = (long *)(0x1ee76f258 + slide);
+	char was[32] = "nil";
+	if (*name != NULL) CFStringGetCString(*name, was, sizeof(was), kCFStringEncodingUTF8);
+	if (*once == 0 && *name == NULL) {
+		*name = CFSTR("D94");
+		*once = -1;
+		say("B2L model name: CMCapture's set to D94 before it was made");
+	} else {
+		say("B2L model name: CMCapture's already made: %s (once %ld)", was, *once);
+	}
+}
+
+static void
+b2l_cp_hook(const struct mach_header *mh, intptr_t slide)
+{
+	(void)mh; (void)slide;
+	if (b2l_cp_init != NULL) return;
+	Class cp = objc_getClass("FigCaptureCameraParameters");
+	Method mi = cp ? class_getInstanceMethod(cp, sel_registerName("init")) : NULL;
+	if (mi != NULL) {
+		b2l_cp_init = method_setImplementation(mi, (IMP)b2l_cp_init_logged);
+		say("B2L camera parameters: init watched");
+	}
+}
+
 static void
 b2l_res_watch(void)
 {
-	{
-		Class cp = objc_getClass("FigCaptureCameraParameters");
-		Method mi = cp ? class_getInstanceMethod(cp, sel_registerName("init")) : NULL;
-		if (mi != NULL) b2l_cp_init = method_setImplementation(mi, (IMP)b2l_cp_init_logged);
-	}
+	b2l_cp_hook(NULL, 0);
+	if (b2l_cp_init == NULL) _dyld_register_func_for_add_image(b2l_cp_hook);
 	{
 		Class c2 = objc_getClass("NSBundle");
 		Method m2 = c2 ? class_getInstanceMethod(c2, sel_registerName("URLForResource:withExtension:")) : NULL;
