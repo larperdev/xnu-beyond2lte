@@ -165,6 +165,15 @@ B2LSurface::free()
 	}
 	if (scanoutPhys != 0 && OSDynamicCast(IOBufferMemoryDescriptor, memory) != NULL) {
 		OSDecrementAtomic(&b2l_scanout_count);   /* B1L-0096 */
+		/* back to the reserve: once backboardd restarts, 18 MB in one piece below 4 GiB rarely comes again (0515: after a
+		 * few restarts, 0 scan-out surfaces and every other frame copied, ~12 frames a second) */
+		for (int i = 0; i < B2L_SCANOUT_RESERVE && memory != NULL; i++) {
+			IOBufferMemoryDescriptor *none = NULL;
+			if (__atomic_compare_exchange_n(&b2l_scanout_reserve[i], &none, (IOBufferMemoryDescriptor *)memory, false,
+			    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+				memory = NULL;   /* the reserve holds its reference now */
+			}
+		}
 	}
 	OSSafeReleaseNULL(properties);
 	OSSafeReleaseNULL(serializedProperties);
