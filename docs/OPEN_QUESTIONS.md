@@ -134,3 +134,25 @@ prouve. À lire sur le téléphone (configuration des broches laissée par S-Boo
 Réponse partielle (B1L-0496) : `exynos9820.dts` de Samsung (`spi2-bus`) donne bien `gpp0-4`, `gpp0-5`, `gpp0-6` en
 fonction 2. Quelle broche est l'horloge, la sortie ou l'entrée reste déduit de l'ordre des broches USI (horloge, sortie,
 entrée, CS) ; B1L-0496 le vérifie en lisant l'identifiant du codec.
+
+## Capteurs arrière S5K2L4, S5K3M3, S5K3P9 (B1L-0521, `drivers/camera/B2LCamSensor.h`)
+
+Rien de ceci n'a tourné sur le téléphone (`b2l_camsensor=1` à essayer). Points non vérifiés :
+
+- **Ordre SCL/SDA des bus des capteurs** : pris comme « première broche = SCL » (gpc0-0/1, gpc0-2/3, gpp4-6/7), ce qui
+  vaut pour le bus du S2MPB02 (gpp6-0/1, la torche marche) et pour le 2L3 de Scion (gpc0-0 SCL). Les sources de Samsung
+  ne le disent pas (`i2c-exynos5.c` ne lit pas `gpios`). Un « no ack » ou « bus held » sur un seul capteur le dirait.
+- **Pull-ups** : `hsi2c{0,1,19}_bus` ont `pin-pud = 0` ; on suppose donc des résistances sur la carte, alimentées par la
+  VDDIO du capteur. Si les lignes restent basses (« bus held ») une fois le capteur alimenté, c'est la première piste.
+- **Valeurs d'ID attendues** : les sources ne les donnent pas (aucune comparaison dans `fimc-is-cis-*.c`). Le journal
+  donne ce qui est lu, sans le comparer à rien.
+- **OIS non alimenté** : Samsung ajoute VDD_VM_2.8V_OIS, VDDD_1.8V_OIS et `ois_rst` aux séquences du 2L4 et du 3M3
+  (`CONFIG_OIS_USE=y` dans `exynos9820-beyond1lte_defconfig`). Laissés de côté : le capteur ne devrait pas en dépendre
+  pour répondre sur son bus, mais ce n'est pas prouvé.
+- **BUCK2 du S2MPB02 (VDD_EXT_1P3_PB02)** : sa tension (B2CTRL2) est réglée à 1,3 V par le noyau Linux au démarrage ;
+  sous XNU personne ne l'a fait, donc le pilote l'écrit avant de l'allumer et remet la valeur trouvée après.
+- **Q-channel de CIS_CLKn** : mis à `|3` (ENABLE et CLOCK_REQ) comme Scion le fait pour CIS_CLK0 sur le 9810. Les sources
+  du 9820 ne disent que les noms des bits.
+- **Tables de registres** : seuls Reset_TnP/Global/mode sont écrits (`b2l_camsensor=2`). `mode_change` de Samsung ajoute
+  des écritures hors table : 3M3 `0x30DA`/`0x30DC` = `0x0016` (`fimc-is-cis-3m3.c:595-599`), 2L4 l'annulation de la
+  rétention si `CONFIG_SENSOR_RETENTION_USE` (`fimc-is-cis-2l4.c:973-975`). À ajouter avec la mise en flux.

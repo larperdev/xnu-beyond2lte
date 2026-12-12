@@ -117,6 +117,11 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 - [ ] Capteur arrière S5K2L4 (I2C0 adresse 0x10, MCLK0, reset gpg2-6, CSIS0) : alimentation et identifiant d'abord,
       puis un flux RAW10 dans `/dev/hakios-camera` à la place de la mire. Faits relevés : `exynos9820-beyond1lte_camera.dtsi`,
       `fimc-is-device-module-2l4.c` (LineageOS). Ensuite la caméra avant S5K3J1 (I2C4), puis 3M3 (télé) et 3P9.
+- [ ] Les trois capteurs arrière, préparés dans le noyau (0521, pas encore essayés) : `b2l_camsensor=1` allume chacun
+      dans l'ordre de Samsung (S2MPB03, S2MPB02, MCLK, reset), lit son identifiant et l'éteint ; `=2` écrit aussi ses
+      tables (mode d'aperçu : 2L4 et 3M3 2016x1512 à 30, 3P9 2304x1728 à 60, quatre voies chacun, CSIS0/2/1).
+      Les tables sont faites au build par `tools/host/mk-camsensor-setfiles.py` (jamais commitées). Reste : CSIS, DMA,
+      le flux dans `/dev/hakios-camera`.
 - [ ] Décodage vidéo : bloc MFC du 9820 (état d'alimentation à corriger), firmware, IOMMU, décodage, VideoToolbox.
 
 ## 9. Modem
