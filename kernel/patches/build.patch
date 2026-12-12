@@ -172,7 +172,7 @@ diff --git a/iokit/conf/files b/iokit/conf/files
 index c72c690..6a96919 100644
 --- a/iokit/conf/files
 +++ b/iokit/conf/files
-@@ -159,3 +159,36 @@ iokit/bsddev/skywalk/IOSkywalkSupport.cpp		optional iokitcpp skywalk
+@@ -159,3 +159,37 @@ iokit/bsddev/skywalk/IOSkywalkSupport.cpp		optional iokitcpp skywalk
  
  # Exclaves
  iokit/Exclaves/Exclaves.cpp			optional iokitcpp
@@ -193,6 +193,7 @@ index c72c690..6a96919 100644
 +iokit/Kernel/arm/B2LMaliService.cpp optional iokitcpp b2l
 +iokit/Kernel/arm/B2LMetalAccel.cpp optional iokitcpp b2l
 +iokit/Kernel/arm/B2LM2Scaler.cpp optional iokitcpp b2l
++iokit/Kernel/arm/B2LM2MScaler.cpp optional iokitcpp b2l
 +iokit/Kernel/arm/B2LFramebuffer.cpp optional iokitcpp b2l
 +iokit/Kernel/arm/hid/B2LHID.cpp optional iokitcpp b2l
 +iokit/Kernel/arm/hid/B2LHIDSystem.cpp optional iokitcpp b2l

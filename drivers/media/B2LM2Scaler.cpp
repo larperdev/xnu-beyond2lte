@@ -13,7 +13,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(B2L)
+#if defined(B2L) && XNU_TARGET_OS_OSX    /* iOS: B2LM2MScaler.cpp */
 #include <IOKit/IOService.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/IOKitKeys.h>
