@@ -33,6 +33,7 @@
  */
 #ifndef B2L_MIC_H
 #define B2L_MIC_H
+#include <sys/errno.h>
 
 extern "C" int b2l_pmic_rw(uint32_t type, uint32_t reg, uint32_t func, uint8_t *v);
 static void b2l_mic_cap_init(void);   /* B1L-0516, below */
