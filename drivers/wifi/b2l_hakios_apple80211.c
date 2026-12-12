@@ -207,6 +207,10 @@ static const char interface_name[16] = "en0";   /* (drivers/net/hakios.net.c mak
 static LCK_GRP_DECLARE(apple80211_lock_group, "hakios-apple80211");
 static LCK_MTX_DECLARE(apple80211_lock, &apple80211_lock_group);
 static unsigned result_next;                    /* which of what the last scan heard a SCAN_RESULT request gets next */
+/* the channels the last scan asked for, as asked: CoreWiFi drops a result whose channel is not one of them, flags
+ * included ("All scan results are filtered out" on every auto-join scan; a tap joins without that filter) */
+static struct apple80211_channel asked_channels[64];
+static unsigned asked_channel_count;
 static uint32_t join_result;                    /* of the last join asked for: 0 while it runs, then Apple80211's number */
 
 /* ---- channels ---------------------------------------------------------------------------------------- */
@@ -265,6 +269,20 @@ give_network(const struct apple80211req *request, const struct hakios_sta_bss *b
 	bzero(result, sizeof(*result));
 	result->version = 1;
 	channel_fill(&result->channel, bss->frequency, 0);
+	lck_mtx_lock(&apple80211_lock);
+	for (unsigned i = 0; i < asked_channel_count; i++) {
+		if (channel_frequency(&asked_channels[i]) == bss->frequency) {
+			static unsigned said;
+
+			if (asked_channels[i].flags != result->channel.flags && said++ < 8) {
+				printf("hakios-apple80211: channel %u: asked with flags %#x, ours %#x: the asked ones given\n",
+				    result->channel.channel, asked_channels[i].flags, result->channel.flags);
+			}
+			result->channel.flags = asked_channels[i].flags;
+			break;
+		}
+	}
+	lck_mtx_unlock(&apple80211_lock);
 	result->rssi = bss->rssi;
 	result->beacon_interval = bss->beacon_interval;
 	result->capability = bss->capability;
@@ -514,6 +532,8 @@ set_scan(const struct apple80211req *request, char *said, size_t said_size)
 	} else {
 		lck_mtx_lock(&apple80211_lock);
 		result_next = 0;
+		asked_channel_count = asked->channel_count <= 64 ? asked->channel_count : 0;
+		memcpy(asked_channels, asked->channels, asked_channel_count * sizeof(asked_channels[0]));
 		lck_mtx_unlock(&apple80211_lock);
 		error = hakios_sta_ask_scan(what);
 	}
