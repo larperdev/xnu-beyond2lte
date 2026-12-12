@@ -493,6 +493,7 @@ static IOLock *b2l_max_lock;
 static volatile bool b2l_max_dead;                       /* the battery thread gave the bus up: nobody uses it */
 static void b2l_haptic_start(void);                     /* B2LHaptic.h */
 static void b2l_usb_probe(void);                        /* B2LUsb.h, B1L-0374 */
+static void b2l_camsensor_probe(volatile uint8_t *);   /* B2LCamSensor.h, B1L-0521: off unless b2l_camsensor */
 
 /* B1L-0439: macOS boots cut by the PMIC (SMPL after UVLOB, battery at 2 %): battery and GPU side by side, every
  * second for the first 5 minutes, each line pushed to the SYSTEM log at once. shortcut: diagnostic, remove when done. */
@@ -521,6 +522,7 @@ static void b2l_batt_thread(void *, wait_result_t)
         b2l_batt_rd(bus.pins, B2L_BATT_SDA), b2l_batt_rd(bus.pins, B2L_BATT_SDA + 4), b2l_batt_rd(bus.pins, B2L_BATT_SDA + 8));
     b2l_torch_vib_probe();
     b2l_campmic_probe(bus.pins);                         /* B1L-0520: the same ALIVE pins page */
+    b2l_camsensor_probe(bus.pins);                       /* B1L-0521: the S2MPB03 on that page too */
     if (b2l_max_lock) b2l_haptic_start();
     b2l_usb_probe();
     unsigned failures = 0, good = 0, quiet = 0, last = ~0u;

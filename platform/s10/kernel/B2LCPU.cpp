@@ -24,6 +24,7 @@ extern "C" int get_preemption_level(void);
 #include "B2LAudio.h"   /* B1L-0210: audio stage A0, read-only */
 #include "B2LBattery.h" /* B1L-0354: MAX77705 gauge and charger, read-only */
 #include "B2LHaptic.h"  /* B1L-0357: vibrator, fed by /dev/hakios-haptic */
+#include "B2LCamSensor.h" /* B1L-0521: the rear camera sensors, boot-arg b2l_camsensor */
 #include "B2LUsb.h"     /* B1L-0374: USB device side, read-only probe */
 #include "B2LMic.h"     /* B1L-0496: CS47L93 microphone codec over bit-banged SPI */
 #include "B2LMfc.h"     /* B1L-0496: MFC video decoder, read-only probe */

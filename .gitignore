@@ -19,3 +19,6 @@ __pycache__/
 
 # Machine- and phone-specific values (config/local.env.example)
 config/local/
+
+# Samsung camera sensor tables with firmware patches (tools/host/mk-camsensor-setfiles.py)
+drivers/camera/generated/
