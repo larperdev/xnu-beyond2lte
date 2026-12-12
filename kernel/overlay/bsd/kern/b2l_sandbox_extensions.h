@@ -16,11 +16,16 @@
  * are not aliases and do not grant a TCC authorization decision. */
 #define B2L_EXT_ADDRESSBOOK_CLASS 7u
 #define B2L_EXT_PHOTOS_CLASS 8u
+/* B1L-0517: tccd's generic (no file) extensions once it has granted a service: Voice Memos' recording stopped at
+ * "Failed to issue generic sandbox extension for class: com.apple.tcc.kTCCServiceMicrophone" (0516) */
+#define B2L_EXT_MIC_CLASS 9u
+#define B2L_EXT_CAMERA_CLASS 10u
 static const char *const b2l_ext_classes[] = {
     NULL, "com.apple.app-sandbox.read", "com.apple.app-sandbox.read-write",
     "com.apple.sandbox.container", "com.apple.sandbox.application-group",
     "com.apple.sandbox.system-container", "com.apple.sandbox.system-group",
-    "com.apple.tcc.kTCCServiceAddressBook", "com.apple.tcc.kTCCServicePhotos"
+    "com.apple.tcc.kTCCServiceAddressBook", "com.apple.tcc.kTCCServicePhotos",
+    "com.apple.tcc.kTCCServiceMicrophone", "com.apple.tcc.kTCCServiceCamera"
 };
 static unsigned
 b2l_ext_class(const char *name)
@@ -42,7 +47,7 @@ b2l_ext_issue_trace(proc_t process, const char *name, uint64_t type, uint64_t fl
      * At most80 issuance lines with this class table; no paths or tokens. */
     enum { class_count = sizeof(b2l_ext_classes) / sizeof(b2l_ext_classes[0]) };
     static unsigned samples[class_count + 1][2];
-    unsigned slot = type == 0 ? (name ? b2l_ext_class(name) : 0) : class_count;
+    unsigned slot = name ? b2l_ext_class(name) : class_count;
     if (__atomic_fetch_add(&samples[slot][error != 0], 1, __ATOMIC_RELAXED) >= 4) return;
     char text[96];
     size_t n = name ? strlen(name) : 0;
@@ -171,11 +176,11 @@ b2l_ext_issue(proc_t process, user_addr_t argument)
     size_t n = 0;
     int error = copyin(argument, &a, sizeof(a));
     if (error) return error;
-    if (a.type != 0) {
+    if (a.type != 0 && !a.class_name) {
         b2l_ext_issue_trace(process, NULL, a.type, a.flags, ENOTSUP);
         return ENOTSUP;
     }
-    if (!a.class_name || !a.resource || !a.token) {
+    if (!a.class_name || (a.type == 0 && !a.resource) || !a.token) {
         b2l_ext_issue_trace(process, NULL, a.type, a.flags, EINVAL);
         return EINVAL;
     }
@@ -185,15 +190,17 @@ b2l_ext_issue(proc_t process, user_addr_t argument)
         return error;
     }
     unsigned class_id = b2l_ext_class(class_name);
-    if (!class_id) {
+    const bool generic = a.type != 0;
+    if (!class_id || generic != (class_id == B2L_EXT_MIC_CLASS || class_id == B2L_EXT_CAMERA_CLASS)) {
         b2l_ext_issue_trace(process, class_name, a.type, a.flags, ENOTSUP);
         return ENOTSUP;
     }
-    bool writable = class_id != 1;
-    error = copyinstr(a.resource, path, sizeof(path), &n);
+    bool writable = class_id != 1 && !generic;
+    if (generic) path[0] = 0;   /* a generic extension names no file */
+    else error = copyinstr(a.resource, path, sizeof(path), &n);
     /* Native tccd issues these exact AddressBook/Photos file capabilities for
      * "/". Keep the root resource limited to those verified classes. */
-    if (!error && !b2l_ext_canonical(path) &&
+    if (!error && !generic && !b2l_ext_canonical(path) &&
         !(b2l_ext_root_class(class_id) && !strcmp(path, "/"))) error = EINVAL;
     if (error) {
         b2l_ext_issue_trace(process, class_name, a.type, a.flags, error);
