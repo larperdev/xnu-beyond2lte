@@ -60,8 +60,10 @@ b2l_haud_ioctl(__unused dev_t dev, u_long cmd, caddr_t data, __unused int flag, 
 	}
 	if (cmd == B2L_HAUD_LOG) {
 		// shortcut: the first 1500 plug-in lines of a boot only, so a chatty plug-in cannot fill the log.
-		if (b2l_haud_log_lines++ < 1500) {
-			data[199] = 0;
+		data[199] = 0;
+		/* B1L-0517: the HAL's questions about properties the plug-in lacks filled the budget before any real error
+		 * (0516: Voice Memos' input never seen); they are dropped */
+		if (strnstr(data, "what it does not have", 200) == NULL && b2l_haud_log_lines++ < 1500) {
 			printf("B2L AUDIO HAL: %s", data);
 		}
 		return 0;
