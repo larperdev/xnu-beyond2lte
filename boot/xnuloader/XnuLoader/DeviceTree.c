@@ -146,6 +146,14 @@ int b2l_build_device_tree(void *buffer, b2l_size capacity,
     text_prop(&w, &product, "artwork-display-gamut", "sRGB");
     text_prop(&w, &product, "graphics-featureset-class", "GLES2,0");
     text_prop(&w, &product, "graphics-featureset-fallbacks", "GLES2,0");
+    /* B1L-0518: MobileGestalt's camera-flash, without which Control Centre offers no Flashlight, comes from
+     * /product/camera's flash (Scion-Project/hackios-xnu-kernel tools/ios27/camera/adt-camera-flash.py). Its value
+     * there is copied from an iPhone's tree; 1 here is INFERRED (presence read as yes, as for /arm-io/isp below). */
+    {
+        struct node camera = begin(&w, &product, "camera");
+        prop(&w, &camera, "flash", &one, sizeof(one));
+        end(&w, &camera);
+    }
     end(&w, &product);
     /* Native MG HomeButtonType reads this four-byte CFData as a number.
      * Absent metadata defaults to mechanical Home (0). This device has none. */
@@ -206,6 +214,15 @@ int b2l_build_device_tree(void *buffer, b2l_size capacity,
         b2l_u64 display_regs[] = {c->video.base, c->video.row_bytes * c->video.height};
         prop(&w, &display, "reg", display_regs, sizeof(display_regs));
         end(&w, &display);
+    }
+    /* B1L-0518: iOS 27's MobileGestalt answers still-camera (Camera.app's SBAppTags) from /arm-io/isp's camera-front or
+     * camera-rear (Scion-Project/hackios-xnu-kernel tools/ios27/camera/adt-isp-node.py, read from libMobileGestalt).
+     * No compatible, no device_type: nothing matches it, it is only read. */
+    {
+        struct node isp = begin(&w, &arm_io, "isp");
+        prop(&w, &isp, "camera-front", &one, sizeof(one));
+        prop(&w, &isp, "camera-rear", &one, sizeof(one));
+        end(&w, &isp);
     }
     end(&w, &arm_io);
     if (c->video.base) {

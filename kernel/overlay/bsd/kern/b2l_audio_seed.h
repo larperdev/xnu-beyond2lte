@@ -140,6 +140,25 @@ static const struct cdevsw b2l_hhap_cdevsw = {
 	.d_reserved_2 = eno_putc, .d_type = 0,
 };
 
+/* B1L-0518: /dev/hakios-torch, 0666: write a 32-bit little-endian level in thousandths, 0 dark (B2LBattery.h; Scion's
+ * protocol, camera_device.c's TorchLevel) */
+extern int b2l_torch_level(uint32_t level);
+static int
+b2l_htorch_write(__unused dev_t dev, struct uio *uio, __unused int ioflag)
+{
+	uint32_t level;
+	if (uio_resid(uio) != sizeof(level)) return EINVAL;
+	int e = uiomove((caddr_t)&level, sizeof(level), uio);
+	return e ? e : b2l_torch_level(level);
+}
+static const struct cdevsw b2l_htorch_cdevsw = {
+	.d_open = b2l_haud_open, .d_close = b2l_haud_close, .d_read = eno_rdwrt,
+	.d_write = b2l_htorch_write, .d_ioctl = eno_ioctl, .d_stop = eno_stop,
+	.d_reset = eno_reset, .d_ttys = NULL, .d_select = eno_select,
+	.d_mmap = eno_mmap, .d_strategy = eno_strat, .d_reserved_1 = eno_getc,
+	.d_reserved_2 = eno_putc, .d_type = 0,
+};
+
 static void
 b2l_audio_seed(vfs_context_t ctx)
 {
@@ -152,6 +171,9 @@ b2l_audio_seed(vfs_context_t ctx)
 	int mmaj = cdevsw_add(-1, &b2l_hmic_cdevsw);
 	void *mnode = mmaj < 0 ? NULL : devfs_make_node(makedev(mmaj, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-mic");
 	printf("B2L MIC: /dev/hakios-mic major=%d node=%d\n", mmaj, mnode != NULL);
+	int tmaj = cdevsw_add(-1, &b2l_htorch_cdevsw);
+	void *tnode = tmaj < 0 ? NULL : devfs_make_node(makedev(tmaj, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-torch");
+	printf("B2L TORCH: /dev/hakios-torch major=%d node=%d\n", tmaj, tnode != NULL);
 	int major = cdevsw_add(-1, &b2l_haud_cdevsw);
 	void *node = major < 0 ? NULL : devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-audio");
 	int e = 0, moved = 0;
