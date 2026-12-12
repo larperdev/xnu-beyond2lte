@@ -56,6 +56,7 @@
  * (docs/ios27/CAMERA.md).
  */
 #include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
@@ -67,9 +68,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
 #include "camera_oslog.h"
 #include "camera_trace.h"
+
+static void b2l_res_watch(void);
 
 #define PROGRAM         "cameracaptured"
 #define APP             "Camera"        /* Camera.app's executable, where the record names it (the trace only) */
@@ -373,11 +377,165 @@ scion_camera_init(void)
 		return;
 	}
 	say("in %s: the kernel has a camera (" CAMERA_NODE "): the capture stack gets the S9's camera device", name);
+	{
+		/* B2L: cameracaptured found no D94/AVCaptureSession.plist ("Failed to create plist url"): what model name the
+		 * capture stack makes its folder name from (Celestial strips AP/DEV from hw.model) */
+		char model[64] = "";
+		size_t n = sizeof(model);
+		int r = sysctlbyname("hw.model", model, &n, NULL, 0);
+		CFStringRef (*get)(void) = (CFStringRef (*)(void))dlsym(RTLD_DEFAULT, "CelestialGetModelSpecificName");
+		CFStringRef m = get != NULL ? get() : NULL;
+		char folder[64] = "?";
+		if (m != NULL) {
+			CFStringGetCString(m, folder, sizeof(folder), kCFStringEncodingUTF8);
+		}
+		say("B2L model: hw.model %s (sysctl %d); the capture stack's folder: %s%s", model, r, folder,
+		    get == NULL ? " (CelestialGetModelSpecificName not found)" : "");
+		/* and the lookup FigCaptureModelSpecificSupport.m makes (CMCapture's bundle, the model's folder), later and off the
+		 * loader's lock */
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
+			char url[256] = "none", bid[128] = "none";
+			CFBundleRef bundle = CFBundleGetBundleWithIdentifier(CFSTR("com.apple.cmcapture"));
+			if (bundle == NULL) {
+				CFURLRef fw = CFURLCreateWithFileSystemPath(NULL,
+				    CFSTR("/System/Library/PrivateFrameworks/CMCapture.framework"), kCFURLPOSIXPathStyle, true);
+				bundle = fw != NULL ? CFBundleCreate(NULL, fw) : NULL;
+			}
+			if (bundle != NULL) {
+				CFStringRef id = CFBundleGetIdentifier(bundle);
+				if (id != NULL) {
+					CFStringGetCString(id, bid, sizeof(bid), kCFStringEncodingUTF8);
+				}
+				CFURLRef u = CFBundleCopyResourceURL(bundle, CFSTR("AVCaptureSession"), CFSTR("plist"), CFSTR("D94"));
+				if (u != NULL) {
+					CFURLGetFileSystemRepresentation(u, true, (UInt8 *)url, sizeof(url));
+					CFRelease(u);
+				}
+			}
+			say("B2L model: CMCapture bundle %s; D94/AVCaptureSession.plist through it: %s; on disk: %d", bid, url,
+			    access("/System/Library/PrivateFrameworks/CMCapture.framework/D94/AVCaptureSession.plist", R_OK));
+		});
+	}
 	if ((trace_level = scioncam_trace_level()) > 0) {
 		hakios_camera_trace = 1;
 		trace_start(name);
 	}
+	b2l_res_watch();
 	register_hevc_encoder();
 	scioncam_metal_client();                /* camera_metal.c: cam_metal=1 only */
 	_dyld_register_func_for_add_image(image_added);
+}
+
+/*
+ * B2L: cameracaptured finds no model-specific AVCaptureSession.plist ("Failed to create plist url"): NSBundle's
+ * resource lookups that fail are logged with their name, type and folder, the first 40.
+ */
+static IMP b2l_url_for_resource, b2l_path_for_resource;
+static int b2l_res_told;
+
+static void
+b2l_res_say(const char *how, id self, id name, id type, id dir)
+{
+	CFStringRef s[3] = { (CFStringRef)name, (CFStringRef)type, (CFStringRef)dir };
+	char t[3][128] = { "-", "-", "-" }, b[160] = "-";
+	for (int i = 0; i < 3; i++) {
+		if (s[i] != NULL) CFStringGetCString(s[i], t[i], sizeof(t[i]), kCFStringEncodingUTF8);
+	}
+	id bp = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("bundlePath"));
+	if (bp != NULL) CFStringGetCString((CFStringRef)bp, b, sizeof(b), kCFStringEncodingUTF8);
+	b2l_res_told++;
+	say("B2L resource not found (%s): %s.%s in folder %s of %s", how, t[0], t[1], t[2], b);
+}
+
+static id
+b2l_url_for(id self, SEL sel, id name, id ext, id dir)
+{
+	id r = ((id (*)(id, SEL, id, id, id))b2l_url_for_resource)(self, sel, name, ext, dir);
+	if (r == NULL && dir == NULL && name != NULL) {
+		/* CMCapture asks for its model-specific plists with no folder on this phone: they are in D94/ */
+		r = ((id (*)(id, SEL, id, id, id))b2l_url_for_resource)(self, sel, name, ext, (id)CFSTR("D94"));
+		if (r != NULL && b2l_res_told < 40) b2l_res_say("URL, found in D94", self, name, ext, (id)CFSTR("D94"));
+	}
+	if (r == NULL && b2l_res_told < 40) b2l_res_say("URL", self, name, ext, dir);
+	return r;
+}
+
+static id
+b2l_path_for(id self, SEL sel, id name, id ext, id dir)
+{
+	id r = ((id (*)(id, SEL, id, id, id))b2l_path_for_resource)(self, sel, name, ext, dir);
+	if (r == NULL && b2l_res_told < 40) b2l_res_say("path", self, name, ext, dir);
+	return r;
+}
+
+static IMP b2l_url2, b2l_path2;
+
+static id
+b2l_url_for2(id self, SEL sel, id name, id ext)
+{
+	id r = ((id (*)(id, SEL, id, id))b2l_url2)(self, sel, name, ext);
+	if (b2l_res_told < 40) {
+		char n[96] = "-";
+		if (name != NULL) CFStringGetCString((CFStringRef)name, n, sizeof(n), kCFStringEncodingUTF8);
+		if (strchr(n, '9') != NULL || strstr(n, "AVCapture") != NULL || r == NULL) b2l_res_say(r ? "URL2 found" : "URL2", self, name, ext, NULL);
+	}
+	return r;
+}
+
+static id
+b2l_path_for2(id self, SEL sel, id name, id ext)
+{
+	id r = ((id (*)(id, SEL, id, id))b2l_path2)(self, sel, name, ext);
+	if (b2l_res_told < 40) {
+		char n[96] = "-";
+		if (name != NULL) CFStringGetCString((CFStringRef)name, n, sizeof(n), kCFStringEncodingUTF8);
+		if (strchr(n, '9') != NULL || strstr(n, "AVCapture") != NULL || r == NULL) b2l_res_say(r ? "path2 found" : "path2", self, name, ext, NULL);
+	}
+	return r;
+}
+
+static IMP b2l_cp_init;
+
+/* B2L: +[FigCaptureCameraParameters sharedInstance] put a nil key (the object's first ivar) in its dictionary */
+static id
+b2l_cp_init_logged(id self, SEL sel)
+{
+	id r = ((id (*)(id, SEL))b2l_cp_init)(self, sel);
+	unsigned n = 0;
+	Ivar *iv = r != NULL ? class_copyIvarList(object_getClass(r), &n) : NULL;
+	for (unsigned i = 0; i < n && i < 6; i++) {
+		id v = (ptrdiff_t)ivar_getOffset(iv[i]) >= 8 && ivar_getTypeEncoding(iv[i])[0] == '@' ? object_getIvar(r, iv[i]) : NULL;
+		char txt[160] = "";
+		if (v != NULL) {
+			CFStringRef d = CFCopyDescription((CFTypeRef)v);
+			if (d != NULL) { CFStringGetCString(d, txt, sizeof(txt), kCFStringEncodingUTF8); CFRelease(d); }
+		}
+		say("B2L camera parameters: ivar %s (%s) at %td: %s", ivar_getName(iv[i]), ivar_getTypeEncoding(iv[i]),
+		    ivar_getOffset(iv[i]), v != NULL ? txt : "nil");
+	}
+	free(iv);
+	return r;
+}
+
+static void
+b2l_res_watch(void)
+{
+	{
+		Class cp = objc_getClass("FigCaptureCameraParameters");
+		Method mi = cp ? class_getInstanceMethod(cp, sel_registerName("init")) : NULL;
+		if (mi != NULL) b2l_cp_init = method_setImplementation(mi, (IMP)b2l_cp_init_logged);
+	}
+	{
+		Class c2 = objc_getClass("NSBundle");
+		Method m2 = c2 ? class_getInstanceMethod(c2, sel_registerName("URLForResource:withExtension:")) : NULL;
+		if (m2 != NULL) b2l_url2 = method_setImplementation(m2, (IMP)b2l_url_for2);
+		m2 = c2 ? class_getInstanceMethod(c2, sel_registerName("pathForResource:ofType:")) : NULL;
+		if (m2 != NULL) b2l_path2 = method_setImplementation(m2, (IMP)b2l_path_for2);
+	}
+	Class c = objc_getClass("NSBundle");
+	Method m = c ? class_getInstanceMethod(c, sel_registerName("URLForResource:withExtension:subdirectory:")) : NULL;
+	if (m != NULL) b2l_url_for_resource = method_setImplementation(m, (IMP)b2l_url_for);
+	m = c ? class_getInstanceMethod(c, sel_registerName("pathForResource:ofType:inDirectory:")) : NULL;
+	if (m != NULL) b2l_path_for_resource = method_setImplementation(m, (IMP)b2l_path_for);
+	say("B2L resource watch: URL %s, path %s", b2l_url_for_resource ? "on" : "missing", b2l_path_for_resource ? "on" : "missing");
 }

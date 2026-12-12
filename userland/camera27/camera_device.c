@@ -234,6 +234,7 @@ struct prop {
 
 static const struct prop stream_props[] = {
 	{ "PortType", "String", "ReadOnly" }, { "UniqueID", "String", "ReadOnly" }, { "NonLocalizedName", "String", "ReadOnly" },
+	{ "ModuleInfo", "Collection", "ReadOnly" },             /* B2L: D94's sensor IDs (module_info()) */
 	{ "SupportedFormatsArray", "Collection", "ReadOnly" }, { "FocalLength", "Number", "ReadOnly" },
 	{ "LensFNumber", "Number", "ReadOnly" }, { "PixelSize", "Number", "ReadOnly" },
 	{ "MaxZoomFactor", "Number", "ReadOnly" }, { "SupportedColorSpaces", "Collection", "ReadOnly" },
@@ -528,6 +529,25 @@ stream_copy_property(CMBaseObjectRef o, CFStringRef key, CFAllocatorRef allocato
 	say_once("stream: asked for", key, NULL);       /* (once each: what FigFlashlight and the graph read) */
 	if (key_is(key, "PortType")) {
 		value = CFRetain(s->port);
+	} else if (key_is(key, "ModuleInfo")) {
+		/*
+		 * B2L (after oosexgang/hakios-xnu-kernel components/camera): cameracaptured looks the camera's sensor up in
+		 * CMCapture.framework/D94/CameraSetup.plist (TuningParameters, DefaultSensorIDs: back 0x0903, front 0x0714,
+		 * telephoto 0x0913); without it +[FigCaptureCameraParameters sharedInstance] put nil in a dictionary and
+		 * cameracaptured aborted. The motion processing then asks the module's lens, actuator and integrator.
+		 */
+		bool front = port_front != NULL && CFEqual(s->port, port_front);
+		int id = front ? 0x0714 : s->camera->sensor == HAKIOS_CAMERA_SENSOR_TELE ? 0x0913 : 0x0903;
+		CFMutableDictionaryRef info = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		    &kCFTypeDictionaryValueCallBacks);
+		const struct { CFStringRef k; int v; } kv[] = { { CFSTR("sensorID"), id }, { CFSTR("ModuleLensID"), 1 },
+		    { CFSTR("ModuleActuatorID"), front ? 0 : 1 }, { CFSTR("ModuleIntegratorID"), 1 } };
+		for (size_t i = 0; i < sizeof(kv) / sizeof(kv[0]); i++) {
+			CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &kv[i].v);
+			CFDictionarySetValue(info, kv[i].k, n);
+			CFRelease(n);
+		}
+		value = info;
 	} else if (key_is(key, "UniqueID") || key_is(key, "ModelID")) {
 		value = CFStringCreateWithCString(NULL, s->camera->unique_id, kCFStringEncodingUTF8);
 	} else if (key_is(key, "NonLocalizedName") || key_is(key, "LocalizedName")) {
