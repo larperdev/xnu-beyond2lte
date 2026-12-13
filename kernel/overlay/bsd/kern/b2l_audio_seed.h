@@ -179,6 +179,7 @@ static uint64_t b2l_cam_seq, b2l_cam_last;
 static uint32_t b2l_cam_sensor = 1;
 /* B1L-0523: the S5K2L4's own frames (drivers/camera/B2LCamStream.h, boot-arg b2l_camstream=1); ENODEV: the pattern */
 extern int b2l_camstream_read(struct uio *uio);
+extern void b2l_camstream_reserve(void);
 extern int b2l_camstream_command(uint32_t command, uint32_t a, uint32_t b, uint32_t c);
 extern void b2l_camstream_close(void);
 static int
@@ -261,6 +262,7 @@ b2l_audio_seed(vfs_context_t ctx)
 	int cmaj = cdevsw_add(-1, &b2l_hcam_cdevsw);
 	void *cnode = cmaj < 0 ? NULL : devfs_make_node(makedev(cmaj, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-camera");
 	printf("B2L CAMERA: /dev/hakios-camera (test pattern) major=%d node=%d\n", cmaj, cnode != NULL);
+	b2l_camstream_reserve();
 	int major = cdevsw_add(-1, &b2l_haud_cdevsw);
 	void *node = major < 0 ? NULL : devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-audio");
 	int e = 0, moved = 0;

@@ -441,6 +441,15 @@ static int cst_frame_wait(unsigned ms)
 }
 
 /* read(): ENODEV keeps the test pattern (boot-arg off, or the phone not ready yet); otherwise a frame or an error */
+/* 0524 on the phone: 24 MB contiguous below 4 GB were not found when Camera opened. Taken at boot (node creation) instead,
+ * only with b2l_camstream=1, and kept */
+extern "C" void b2l_camstream_reserve(void)
+{
+    uint32_t v = 0; PE_parse_boot_argn("b2l_camstream", &v, sizeof(v));
+    if (!v) return;
+    if (cst_ring_get()) b2l_diag_record("B2L CAM STREAM: ring of %u bytes reserved at boot, pa %llx\n", CST_SLOT * CST_SLOTS, cst_pa);
+}
+
 extern "C" int b2l_camstream_read(struct uio *uio)
 {
     static int on = -1;
