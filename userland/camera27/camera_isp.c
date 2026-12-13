@@ -706,25 +706,71 @@ render_nv12_magnified(const struct isp *isp, const struct hakios_camera_frame *f
 			return false;
 		}
 	}
-	/* every cell of the band through the pipeline, once */
+	/*
+	 * The band's cells and a cell around them, unpacked (R, the greens' mean, B), then each cell through the pipeline
+	 * with its noise reduced: its colour (R - G, B - G) the mean of the 3x3 cells around it, the colour noise of a
+	 * high gain gone; its G drawn towards the 3x3 mean as the gain rises (none at 2x and below, half at 16x and up).
+	 * 0526 on the S10: plain cells at 16x were all coloured grain.
+	 */
+	static __thread float *lin;
+	static __thread size_t lin_have;
+	uint32_t gx0 = lo > 0 ? lo - 1 : 0, gx1 = hi + 1 < cells_w ? hi + 1 : cells_w - 1;
+	uint32_t gy0 = ylo > 0 ? ylo - 1 : 0, gy1 = yhi + 1 < cells_h ? yhi + 1 : cells_h - 1;
+	uint32_t gw = gx1 - gx0 + 1, gh = gy1 - gy0 + 1;
+	float gain = f->gain_unity ? (float)f->gain / f->gain_unity : 1;
+	float smooth = gain <= 2 ? 0 : gain >= 16 ? 0.5f : 0.5f * (gain - 2) / 14;
+
+	if ((size_t)gw * gh * 3 > lin_have) {
+		free(lin);
+		lin = malloc(sizeof(float) * gw * gh * 3);
+		lin_have = lin ? (size_t)gw * gh * 3 : 0;
+		if (lin == NULL) {
+			return false;
+		}
+	}
 	cell_places(f->bayer, &r, &b);
 	pipe_init(isp, &p);
-	for (uint32_t cy = ylo; cy <= yhi; cy++) {
+	for (uint32_t cy = gy0; cy <= gy1; cy++) {
 		const uint8_t *top = raw + (size_t)cy * 2 * f->stride;
-		uint8_t *out = cells + (size_t)(cy - ylo) * ncols * 3;
-		float v_pos = (float)cy / (cells_h - 1), gains[3] = { 1, 1, 1 };
+		float *o = lin + (size_t)(cy - gy0) * gw * 3;
 
-		for (uint32_t cx = lo; cx <= hi; cx++, out += 3) {
+		for (uint32_t cx = gx0; cx <= gx1; cx++, o += 3) {
 			int v[4], g = 0;
 
 			cell(top, f->stride, cx, v);
 			for (int j = 0; j < 4; j++) {
 				g += j != r && j != b ? v[j] : 0;
 			}
+			o[0] = (float)v[r];
+			o[1] = g * 0.5f;
+			o[2] = (float)v[b];
+		}
+	}
+	for (uint32_t cy = ylo; cy <= yhi; cy++) {
+		uint8_t *out = cells + (size_t)(cy - ylo) * ncols * 3;
+		float v_pos = (float)cy / (cells_h - 1), gains[3] = { 1, 1, 1 };
+		uint32_t ya = cy > gy0 ? cy - 1 : cy, yb = cy < gy1 ? cy + 1 : cy;
+
+		for (uint32_t cx = lo; cx <= hi; cx++, out += 3) {
+			uint32_t xa = cx > gx0 ? cx - 1 : cx, xb = cx < gx1 ? cx + 1 : cx;
+			float m[3] = { 0, 0, 0 }, n = (float)((yb - ya + 1) * (xb - xa + 1));
+
+			for (uint32_t yy = ya; yy <= yb; yy++) {
+				const float *q = lin + ((size_t)(yy - gy0) * gw + (xa - gx0)) * 3;
+				for (uint32_t xx = xa; xx <= xb; xx++, q += 3) {
+					m[0] += q[0];
+					m[1] += q[1];
+					m[2] += q[2];
+				}
+			}
+			const float *c = lin + ((size_t)(cy - gy0) * gw + (cx - gx0)) * 3;
+			float G = c[1] + smooth * (m[1] / n - c[1]);
+			float R = G + (m[0] - m[1]) / n, B = G + (m[2] - m[1]) / n;
+
 			if (isp->lsc.on) {
 				lsc_at(isp, (float)cx / (cells_w - 1), v_pos, gains);
 			}
-			pixel(isp, &p, v[r] * gains[0], g * 0.5f * gains[1], v[b] * gains[2], out);
+			pixel(isp, &p, R * gains[0], G * gains[1], B * gains[2], out);
 		}
 	}
 	/* the picture's rows: two cell rows blended, then the columns */
