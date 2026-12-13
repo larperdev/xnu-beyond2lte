@@ -117,8 +117,10 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
       `cameracaptured` dans `mtl2-clients`, alignement d'affichage en dictionnaire, préchargement des shaders sauté).
       La mire s'affiche dans le viseur (0522, saccadée) : le stitcher plafonnait son agrandissement à la limite du
       scaler `AppleM2ScalerCSCDriver`, absent sur iOS (zone source 0x0) ; le scaler CPU de Scion (MIT-0) le remplace.
-- [ ] Le vrai capteur S5K2L4 dans `/dev/hakios-camera` (CSIS0, D-PHY, WDMA, RAW10) : portage du pilote 9810 de Scion
-      au 9820, en cours dans la session capteurs.
+- [ ] Le vrai capteur S5K2L4 dans `/dev/hakios-camera` (CSIS0, D-PHY, WDMA, RAW10) : écrit (B1L-0523,
+      `drivers/camera/B2LCamStream.h`, d'après le pilote 9810 de Scion, valeurs du 9820 tirées de LineageOS), pas encore
+      essayé. `b2l_camstream=1` (noyau construit avec les tables) : la première lecture allume le capteur, le domaine
+      ISPPRE, la D-PHY et CSIS0, et donne ses images 2016x1512 au format RWFRAME1 ; sans le boot-arg, la mire.
 - [ ] Capteur arrière S5K2L4 (I2C0 adresse 0x10, MCLK0, reset gpg2-6, CSIS0) : alimentation et identifiant d'abord,
       puis un flux RAW10 dans `/dev/hakios-camera` à la place de la mire. Faits relevés : `exynos9820-beyond1lte_camera.dtsi`,
       `fimc-is-device-module-2l4.c` (LineageOS). Ensuite la caméra avant S5K3J1 (I2C4), puis 3M3 (télé) et 3P9.

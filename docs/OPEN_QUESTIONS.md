@@ -155,4 +155,24 @@ Rien de ceci n'a tourné sur le téléphone (`b2l_camsensor=1` à essayer). Poin
   du 9820 ne disent que les noms des bits.
 - **Tables de registres** : seuls Reset_TnP/Global/mode sont écrits (`b2l_camsensor=2`). `mode_change` de Samsung ajoute
   des écritures hors table : 3M3 `0x30DA`/`0x30DC` = `0x0016` (`fimc-is-cis-3m3.c:595-599`), 2L4 l'annulation de la
-  rétention si `CONFIG_SENSOR_RETENTION_USE` (`fimc-is-cis-2l4.c:973-975`). À ajouter avec la mise en flux.
+  rétention si `CONFIG_SENSOR_RETENTION_USE` (`fimc-is-cis-2l4.c:973-975`). Le flux (`B2LCamStream.h`) écrit celle du 2L4.
+
+## Flux du S5K2L4 dans `/dev/hakios-camera` (B1L-0523, `drivers/camera/B2LCamStream.h`)
+
+Rien de ceci n'a tourné sur le téléphone (`b2l_camstream=1`). Points non vérifiés :
+
+- **Pixels sur 16 bits** : le DMA « legacy » sans PACK12 écrivait sur le 9810 chaque pixel sur 16 bits (Scion) ; supposé
+  pareil sur le 9820 (CSIS v5.2). Le journal montre les premiers octets de la première image ; s'ils sont déjà en RAW10
+  tassé, l'image sera striée.
+- **Pointeur de trame** : la case du DMA est déduite de `ACT_CTRL` et corrigée sur les quatre premières images par le
+  remplissage 0xA5 (méthode de Scion). Non prouvé avec `FCNTSEQ` = 0xF sur le 9820.
+- **SysMMU d'ISPPRE** : supposé transparent à la mise sous tension (état de reset). Si ISPPRE est déjà allumé au
+  départ, le flux refuse plutôt que de deviner.
+- **Fréquence du bus ISPPRE** : laissée comme trouvée (journalisée). `b2l_camstream_ispdiv=N` règle le diviseur de CMU_TOP
+  (0 à NM, 3 à UD dans la table de Samsung) ; ce réglage n'est pas remis en place à l'arrêt.
+- **Ordre de Bayer** : GR_BG d'après `fimc-is-cis-2l4.c`, sans retournement (USE_FLIP_WIDE_SENSOR absent). Une image
+  aux couleurs inversées rouge/bleu le dirait.
+- **VC1 (phase detection, 2016x378)** : configuré dans CSIS0 comme Samsung, sans DMA. Le mode bas bruit (LN2) n'est pas
+  écrit. Niveau de noir 64 : celui de `camera_isp.c`, aucune source ne le donne pour le 2L4.
+- **Pas d'interruption** : la fin de trame est attendue par sondage dans `read()` ; pas de contrôle de déchirure si le
+  DMA revient sur la case pendant la copie.
