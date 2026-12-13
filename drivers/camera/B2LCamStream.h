@@ -151,6 +151,30 @@ static void cst_log(const char *when)
         cst_rd(cst_wdma, WD_ACT_CTRL), cst_rd(cst_wdma, WC_INT_SRC), cst_rd(cst_wdma, WC_ERR_CODE));
 }
 
+/* 0525 on the phone: CSIS0 FRAMESTART VC0+VC1 then ERR_OVER, the DMA FRM_START0 and nothing more. How far the DMA wrote
+ * (4 KB pages of each slot no longer the 0xA5 fill), the DMA top's common registers, CMU_ISPPRE's gates */
+static void cst_why(void)
+{
+    for (uint32_t i = 0; i < CST_SLOTS && cst_va; i++) {
+        uint32_t pages = 0, last = 0;
+        for (uint32_t off = 0; off + 4096 <= CST_SLOT; off += 4096) {
+            uint8_t *p = cst_va + (uint64_t)i * CST_SLOT + off;
+            FlushPoC_DcacheRegion((vm_offset_t)p, 64);
+            if (*(volatile uint64_t *)p != 0xA5A5A5A5A5A5A5A5ULL) { pages++; last = off; }
+        }
+        b2l_diag_record("B2L CAM STREAM: why: slot %u: %u of %u pages written, last at %x\n", i, pages, CST_SLOT / 4096, last);
+    }
+    b2l_diag_record("B2L CAM STREAM: why: DMA top %x %x %x %x %x %x %x %x; VC0 FMT %x RESOL %x FCNTSEQ %x ADDR1 %x; CMN DATA %x MASK %x OTF %x\n",
+        cst_rd(cst_dtop, 0x0), cst_rd(cst_dtop, 0x4), cst_rd(cst_dtop, 0x8), cst_rd(cst_dtop, 0xC), cst_rd(cst_dtop, 0x10),
+        cst_rd(cst_dtop, 0x14), cst_rd(cst_dtop, 0x18), cst_rd(cst_dtop, 0x1C), cst_rd(cst_wdma, WD_FMT), cst_rd(cst_wdma, WD_RESOL),
+        cst_rd(cst_wdma, WD_FCNTSEQ), cst_rd(cst_wdma, WD_ADDR(0)), cst_rd(cst_wdma, WC_DATA_CTRL), cst_rd(cst_wdma, WC_INT_MASK),
+        cst_rd(cst_wdma, WC_OTF_FORMAT));
+    b2l_diag_record("B2L CAM STREAM: why: CMU_ISPPRE 100 %x 304c %x 305c %x 3064 %x; CSIS0 CONFIG0 %x RESOL0 %x CONFIG1 %x RESOL1 %x DBG %x\n",
+        cst_rd(cst_cmu, 0x100), cst_rd(cst_cmu, 0x304c), cst_rd(cst_cmu, 0x305c), cst_rd(cst_cmu, 0x3064),
+        cst_rd(cst_csis, CS_CONFIG(0)), cst_rd(cst_csis, CS_RESOL(0)), cst_rd(cst_csis, CS_CONFIG(1)), cst_rd(cst_csis, CS_RESOL(1)),
+        cst_rd(cst_csis, CS_DEBUG_OPTION));
+}
+
 static bool cst_map(void)
 {
     if (cst_pmu) return true;
@@ -468,6 +492,7 @@ extern "C" int b2l_camstream_read(struct uio *uio)
     int slot = cst_frame_wait(1000);
     if (slot < 0) {
         cst_log("no frame end in a second");
+        cst_why();
         IOLockLock(cst_lock); cst_stop("no frames"); cst_broken = true; IOLockUnlock(cst_lock);
         return EIO;
     }
