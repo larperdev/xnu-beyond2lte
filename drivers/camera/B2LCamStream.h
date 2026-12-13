@@ -348,7 +348,7 @@ static bool cst_start(void)
     /* 3 its clocks [cmu] [clk] */
     cst_found[0] = b2l_batt_rd(b2l_cs_top, 0x20a0);
     b2l_batt_wr(b2l_cs_top, 0x20a0, cst_found[0] | (1u << 20) | (1u << 21));
-    uint32_t div = ~0u;
+    uint32_t div = 0u;     /* 0526 on the phone: found at mux 3 div 15, CSIS0 overflowed; at mux 0 div 0, frames */
     PE_parse_boot_argn("b2l_camstream_ispdiv", &div, sizeof(div));
     uint32_t mux0 = b2l_batt_rd(b2l_cs_top, 0x1094), div0 = b2l_batt_rd(b2l_cs_top, 0x1884);
     if (div <= 15) {                                                   /* the vddi table's: 0 at NM, 3 at UD */
