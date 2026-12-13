@@ -140,7 +140,10 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
       Les tables sont faites au build par `tools/host/mk-camsensor-setfiles.py` (jamais commitées). Reste : CSIS, DMA,
       le flux dans `/dev/hakios-camera`.
 - [ ] Scaler matériel MSCL du 9820 pour `AppleM2ScalerCSCDriver` (remplace le scaler CPU de 0522 : aperçu saccadé) :
-      domaine d'alimentation, horloges, SysMMU, registres, interruptions.
+      domaine d'alimentation, horloges, SysMMU, registres, interruptions. En attendant, le scaler CPU accéléré (0527) :
+      ses deux transferts par image de l'aperçu prenaient 80 + 14 ms sur le téléphone (0526), 4,7 fois moins sur le
+      Mac avec les positions des taps calculées une fois par colonne et par ligne (même résultat au bit près).
+- [x] Débruitage de l'aperçu (0526, bibliothèque) : couleur moyennée sur 3x3 cellules, vert lissé selon le gain.
 - [ ] ISP matériel du 9820 (fimc-is : 3AA, ISP, MCSC) à la place du dématriçage CPU de `camera_isp.c` :
       firmware de l'ISP, setfiles, SysMMU ISPPRE/ISPLP/ISPHQ.
 - [ ] Décodage vidéo : bloc MFC du 9820 (état d'alimentation à corriger), firmware, IOMMU, décodage, VideoToolbox.
