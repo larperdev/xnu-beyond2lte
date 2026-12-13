@@ -346,9 +346,16 @@ HakiosM2MScalerUserClient::transform(IOExternalMethodArguments *args)
 		uint32_t mine = ++fTransfers;
 		/* the source as memory has it (another writer's cache lines out), the destination there for its readers */
 		(void)src->memory->performOperation(kIOMemoryIncoherentIOFlush, 0, src->memory->getLength());
+		/* the box's column taps (b2l_m2m_core.h): without them, the general loop, five times slower */
+		size_t tap_bytes = (size_t)j.dst.width * M2M_MAX_DOWNSCALE * sizeof(uint64_t);
+		j.taps = (uint64_t *)IOMalloc(tap_bytes);
+		j.ntaps = j.taps ? tap_bytes / sizeof(uint64_t) : 0;
 		t1 = mach_absolute_time();
 		m2m_run(&j);
 		t2 = mach_absolute_time();
+		if (j.taps) {
+			IOFree(j.taps, tap_bytes);
+		}
 		(void)dst->memory->performOperation(kIOMemoryIncoherentIOStore, 0, dst->memory->getLength());
 		absolutetime_to_nanoseconds(mach_absolute_time() - t0, &ns);
 		absolutetime_to_nanoseconds(t2 - t1, &ns_run);

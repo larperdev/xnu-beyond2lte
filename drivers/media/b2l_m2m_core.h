@@ -30,6 +30,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#ifndef KERNEL
+#include <stdlib.h>
+#endif
 
 /* the kernel builds with -fno-builtin: ask for the inline copy (a 2-byte load or store) by name */
 #if defined(__GNUC__) || defined(__clang__)
@@ -89,6 +92,8 @@ struct m2m_job {
 	uint32_t dx, dy, dw, dh;        /* destination rectangle; dw or dh 0: the whole destination */
 	uint32_t transform;             /* M2M_XF_* */
 	uint32_t options;               /* M2M_OPT_* */
+	uint64_t *taps;                 /* B2L: room for the box's column taps (dw * 16), or NULL (user space: malloc'd) */
+	size_t   ntaps;
 };
 
 struct m2m_caps {
@@ -362,6 +367,92 @@ m2m_run_plane_bilinear(const struct m2m_job *j, int chroma, const struct m2m_geo
 	}
 }
 
+/* A box tap's clamped indices and phase, packed: xa (bits 0-19), xb (20-39), the 8-bit phase (40-47). */
+static inline uint64_t
+m2m_tap(const struct m2m_geom *g, int64_t x, int vertical)
+{
+	int64_t a = m2m_floor32(x), b = a + 1, lo = vertical ? g->lo_y : g->lo_x, hi = vertical ? g->hi_y : g->hi_x;
+	uint64_t f = (uint64_t)((x >> 24) & 0xff);
+
+	if (a < lo) { a = lo; } else if (a > hi) { a = hi; }
+	if (b < lo) { b = lo; } else if (b > hi) { b = hi; }
+	return (uint64_t)a | ((uint64_t)b << 20) | (f << 40);
+}
+
+/*
+ * B2L: the box filter without a turn, as the general loop below computes it (the same taps, rounding and order), its
+ * taps' positions found once a column and once a row instead of at every sample: Scion's loop took 80 ms on the
+ * phone for the preview's 1440x1920 to 720x960. 0 when there is no room for the column taps (the general loop then).
+ */
+static inline int
+m2m_run_plane_box(const struct m2m_job *j, int chroma, const struct m2m_geom *g, const struct m2m_range *sr,
+    const struct m2m_range *dr, int identity, uint32_t i0, uint32_t i1, uint32_t k0, uint32_t k1)
+{
+	const struct m2m_plane *sp = &j->src.plane[chroma], *dp = &j->dst.plane[chroma];
+	unsigned comps = chroma ? 2 : 1, n = g->nx * g->ny;
+	uint64_t *xt = j->taps, yt[M2M_MAX_DOWNSCALE];
+
+	if (!xt || j->ntaps < (size_t)(i1 - i0) * g->nx) {
+		return 0;
+	}
+	/* m2m_map without the turn: x from a2 only, y from b2 only */
+	for (uint32_t i = i0; i < i1; i++) {
+		int64_t a2 = chroma ? 4 * (int64_t)i + 1 - 2 * (int64_t)j->dx : 2 * ((int64_t)i - j->dx) + 1, px, py;
+		m2m_map(g, j->dw, j->dh, a2, 1, &px, &py);
+		for (unsigned tx = 0; tx < g->nx; tx++) {
+			int64_t ox = g->nx == 1 ? 0 : ((int64_t)(2 * tx + 1) - (int64_t)g->nx) * (g->kx / (2 * (int64_t)g->nx));
+			int64_t x = px + ox;
+			x = chroma ? (x - ((int64_t)1 << 31)) / 2 : x - ((int64_t)1 << 31);
+			xt[(size_t)(i - i0) * g->nx + tx] = m2m_tap(g, x, 0);
+		}
+	}
+	for (uint32_t k = k0; k < k1; k++) {
+		int64_t b2 = chroma ? 4 * (int64_t)k + 2 - 2 * (int64_t)j->dy : 2 * ((int64_t)k - j->dy) + 1, px, py;
+		m2m_map(g, j->dw, j->dh, 1, b2, &px, &py);
+		for (unsigned ty = 0; ty < g->ny; ty++) {
+			int64_t oy = g->ny == 1 ? 0 : ((int64_t)(2 * ty + 1) - (int64_t)g->ny) * (g->ky / (2 * (int64_t)g->ny));
+			int64_t y = py + oy;
+			y = chroma ? (y - ((int64_t)1 << 32)) / 2 : y - ((int64_t)1 << 31);
+			yt[ty] = m2m_tap(g, y, 1);
+		}
+		for (uint32_t i = i0; i < i1; i++) {
+			const uint64_t *xs = xt + (size_t)(i - i0) * g->nx;
+			for (unsigned c = 0; c < comps; c++) {
+				uint64_t acc = 0;
+				for (unsigned ty = 0; ty < g->ny; ty++) {
+					uint32_t ya = (uint32_t)(yt[ty] & 0xfffff), yb = (uint32_t)((yt[ty] >> 20) & 0xfffff);
+					uint32_t fy = (uint32_t)(yt[ty] >> 40);
+					for (unsigned tx = 0; tx < g->nx; tx++) {
+						uint32_t xa = (uint32_t)(xs[tx] & 0xfffff), xb = (uint32_t)((xs[tx] >> 20) & 0xfffff);
+						uint32_t fx = (uint32_t)(xs[tx] >> 40);
+						uint32_t a, b, e, f;
+						if (sr->bits == 8) {
+							const uint8_t *ra = sp->base + (size_t)ya * sp->bytes_per_row + c;
+							const uint8_t *rb = sp->base + (size_t)yb * sp->bytes_per_row + c;
+							a = ra[xa * comps]; b = ra[xb * comps]; e = rb[xa * comps]; f = rb[xb * comps];
+						} else {
+							a = m2m_read(sp, sr->bits, xa, ya, c, comps); b = m2m_read(sp, sr->bits, xb, ya, c, comps);
+							e = m2m_read(sp, sr->bits, xa, yb, c, comps); f = m2m_read(sp, sr->bits, xb, yb, c, comps);
+						}
+						acc += (a * (256 - fx) + b * fx) * (256 - fy) + (e * (256 - fx) + f * fx) * fy;
+					}
+				}
+				int64_t s256 = (int64_t)((acc / n + 128) >> 8);
+				int32_t code;
+				if (identity) {
+					code = (int32_t)((s256 + 128) >> 8);
+				} else if (chroma) {
+					code = m2m_convert(s256, sr->c_mid2, sr->c_span2, dr->c_mid2, dr->c_span2, dr->max);
+				} else {
+					code = m2m_convert(s256, sr->y_black2, sr->y_span2, dr->y_black2, dr->y_span2, dr->max);
+				}
+				m2m_write(dp, dr->bits, i, k, c, comps, code);
+			}
+		}
+	}
+	return 1;
+}
+
 /*
  * One plane. chroma: the plane's samples are at half the luma rate both ways, sited at luma (2j + 0.5, 2k + 1); the
  * plane index of a luma position (x, y) is ((x - 0.5) / 2, (y - 1) / 2); for luma it is (x - 0.5, y - 0.5).
@@ -411,6 +502,10 @@ m2m_run_plane(const struct m2m_job *j, int chroma, const struct m2m_range *sr, c
 	unsigned n = g.nx * g.ny;
 	if (n == 1 && !(j->options & M2M_OPT_NEAREST)) {
 		m2m_run_plane_bilinear(j, chroma, &g, sr, dr, identity, i0, i1, k0, k1);
+		return;
+	}
+	if (!(j->transform & M2M_XF_ROTATE_90) && !(j->options & M2M_OPT_NEAREST) && i1 > i0 &&
+	    m2m_run_plane_box(j, chroma, &g, sr, dr, identity, i0, i1, k0, k1)) {
 		return;
 	}
 	for (uint32_t k = k0; k < k1; k++) {
@@ -545,8 +640,21 @@ m2m_run(const struct m2m_job *j)
 
 	m2m_range_get(j->src.format, &sr);
 	m2m_range_get(j->dst.format, &dr);
+#ifndef KERNEL
+	struct m2m_job jj = *j;
+	if (!jj.taps) {
+		jj.ntaps = (size_t)j->dst.width * M2M_MAX_DOWNSCALE;
+		jj.taps = (uint64_t *)malloc(jj.ntaps * sizeof(uint64_t));
+	}
+	m2m_run_plane(&jj, 0, &sr, &dr);
+	m2m_run_plane(&jj, 1, &sr, &dr);
+	if (!j->taps) {
+		free(jj.taps);
+	}
+#else
 	m2m_run_plane(j, 0, &sr, &dr);
 	m2m_run_plane(j, 1, &sr, &dr);
+#endif
 	if (j->options & M2M_OPT_ZERO_FILL) {
 		m2m_fill_outside(&j->dst.plane[0], &dr, 0, j->dx, j->dx + j->dw, j->dy, j->dy + j->dh);
 		m2m_fill_outside(&j->dst.plane[1], &dr, 1, j->dx / 2, (j->dx + j->dw + 1) / 2, j->dy / 2,
