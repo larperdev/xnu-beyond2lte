@@ -176,3 +176,15 @@ Rien de ceci n'a tourné sur le téléphone (`b2l_camstream=1`). Points non vér
   écrit. Niveau de noir 64 : celui de `camera_isp.c`, aucune source ne le donne pour le 2L4.
 - **Pas d'interruption** : la fin de trame est attendue par sondage dans `read()` ; pas de contrôle de déchirure si le
   DMA revient sur la case pendant la copie.
+
+## Moteur de mise au point AK7374 (B1L-0527, `drivers/camera/B2LCamFocus.h`)
+
+Rien de ceci n'a tourné sur le téléphone. Points non vérifiés :
+
+- **Bus** : gpc0-6 pris comme SCL, gpc0-7 comme SDA (ordre de `gpios` dans `&hsi2c_3`), en bit-bang comme le bus du
+  capteur ; pull-ups supposés sur la carte (`pin-pud = 0`). Le journal dit « no ack » ou « bus held » sinon.
+- **Alimentation** : VDDAF_COMMON_CAM (S2MPB02 LDO14) seulement ; l'OIS (VDD_VM_2.8V_OIS, VDDD_1.8V_OIS, `ois_rst`) reste
+  éteint. Si le moteur ne répond pas, c'est la première piste.
+- **Sens et course** : 0 = infini, 511 = macro d'après `ACTUATOR_RANGE_INF_TO_MAC` ; la bibliothèque cherche entre 16 et
+  768 (sur 1023) par pas de 48, valeurs réglées pour le S9. Pas de calibration lue dans l'EEPROM du module (0x50).
+

@@ -126,6 +126,10 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
       statistiques 5 ms, images 38 ms). Reste : couleurs à vérifier, le flux activé par défaut, `cameracaptured` relancé
       au passage avant/arrière (PID 522 puis 597, cause non vue). `b2l_camstream=1` (noyau construit avec les tables) : la première lecture allume le capteur, le domaine
       ISPPRE, la D-PHY et CSIS0, et donne ses images 2016x1512 au format RWFRAME1 ; sans le boot-arg, la mire.
+- [ ] Mise au point de la caméra arrière : moteur AK7374 (0x0C sur gpc0-6/7, alimenté par VDDAF_COMMON_CAM avec le
+      capteur) écrit (B1L-0527, `drivers/camera/B2LCamFocus.h`), pas encore essayé. Les images portent la position de
+      l'objectif, donc l'autofocus par contraste de `camera_device.c` (continu, le toucher balaie) tourne et la règle par
+      `HAKIOS_CAMERA_FOCUS` ; objectif ramené doucement à l'infini puis en veille avant la coupure. `b2l_camfocus=0` l'éteint.
 - [ ] Capteur arrière S5K2L4 (I2C0 adresse 0x10, MCLK0, reset gpg2-6, CSIS0) : alimentation et identifiant d'abord,
       puis un flux RAW10 dans `/dev/hakios-camera` à la place de la mire. Faits relevés : `exynos9820-beyond1lte_camera.dtsi`,
       `fimc-is-device-module-2l4.c` (LineageOS). Ensuite la caméra avant S5K3J1 (I2C4), puis 3M3 (télé) et 3P9.
