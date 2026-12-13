@@ -309,16 +309,18 @@ static bool cst_start(void)
         cst_lines, cst_gain, cst_flines);
     /* 2 the ISPPRE domain [pd] [smc] */
     if (!(cst_rd(cst_pmu, 0x1e04) & 1)) { b2l_diag_record("B2L CAM STREAM: pd-dpu (ISPPRE's parent) is off\n"); return false; }
-    if (cst_rd(cst_pmu, 0x2504) & 1) {
-        b2l_diag_record("B2L CAM STREAM: ISPPRE found on (status %x): its SysMMU's state unknown, not used\n", cst_rd(cst_pmu, 0x2504));
-        return false;
+    bool found_on = (cst_rd(cst_pmu, 0x2504) & 1) != 0;
+    if (found_on) {
+        /* 0523 on the phone: on at boot (the bootloader's). Used as found and left on; its SysMMU is read below */
+        b2l_diag_record("B2L CAM STREAM: ISPPRE found on (status %x): used as found, its SysMMU checked\n", cst_rd(cst_pmu, 0x2504));
+    } else {
+        cst_domain_mine = true;
+        cst_bits(cst_pmu, 0x2500, 0, 1, 1);
+        if (!cst_wait(cst_pmu, 0x2504, 1, 1, 10000)) { b2l_diag_record("B2L CAM STREAM: ISPPRE does not come on (%x)\n", cst_rd(cst_pmu, 0x2504)); return false; }
+        uint64_t a = cst_smc(0x82000410u, 1, 0x17010204u, 0);
+        b2l_diag_record("B2L CAM STREAM: ISPPRE on, DTZPC restore smc %llx; CMU_TOP ISPPRE_BUS mux %x div %x gate %x\n", a,
+            b2l_batt_rd(b2l_cs_top, 0x1094), b2l_batt_rd(b2l_cs_top, 0x1884), b2l_batt_rd(b2l_cs_top, 0x20a0));
     }
-    cst_domain_mine = true;
-    cst_bits(cst_pmu, 0x2500, 0, 1, 1);
-    if (!cst_wait(cst_pmu, 0x2504, 1, 1, 10000)) { b2l_diag_record("B2L CAM STREAM: ISPPRE does not come on (%x)\n", cst_rd(cst_pmu, 0x2504)); return false; }
-    uint64_t a = cst_smc(0x82000410u, 1, 0x17010204u, 0);
-    b2l_diag_record("B2L CAM STREAM: ISPPRE on, DTZPC restore smc %llx; CMU_TOP ISPPRE_BUS mux %x div %x gate %x\n", a,
-        b2l_batt_rd(b2l_cs_top, 0x1094), b2l_batt_rd(b2l_cs_top, 0x1884), b2l_batt_rd(b2l_cs_top, 0x20a0));
     /* 3 its clocks [cmu] [clk] */
     cst_found[0] = b2l_batt_rd(b2l_cs_top, 0x20a0);
     b2l_batt_wr(b2l_cs_top, 0x20a0, cst_found[0] | (1u << 20) | (1u << 21));
@@ -333,6 +335,15 @@ static bool cst_start(void)
     cst_wait(cst_cmu, 0x100, 1u << 7, 0, 1000);
     cst_found[2] = cst_rd(cst_cmu, 0x304c); cst_found[3] = cst_rd(cst_cmu, 0x305c); cst_found[4] = cst_rd(cst_cmu, 0x3064);
     cst_wr(cst_cmu, 0x304c, cst_found[2] | 2); cst_wr(cst_cmu, 0x305c, cst_found[3] | 2); cst_wr(cst_cmu, 0x3064, cst_found[4] | 2);
+    if (found_on) {
+        /* [mmu] exynos9820-sysmmu.dtsi sysmmu_isppre@17210000; drivers/iommu/exynos-iommu.h REG_MMU_CTRL 0x000
+         * (CTRL_ENABLE 0x5: bit 0 on), REG_MMU_VERSION 0x034. Bit 0 clear: translation off, addresses pass through */
+        volatile uint8_t *mmu = (volatile uint8_t *)ml_io_map(0x17210000ULL, 0x1000);
+        uint32_t ctrl = mmu ? cst_rd(mmu, 0x000) : ~0u, ver = mmu ? cst_rd(mmu, 0x034) : 0;
+        b2l_diag_record("B2L CAM STREAM: ISPPRE SysMMU CTRL %x CFG %x STATUS %x VERSION %x\n", ctrl,
+            mmu ? cst_rd(mmu, 0x004) : 0, mmu ? cst_rd(mmu, 0x008) : 0, ver);
+        if (ctrl & 1) { b2l_diag_record("B2L CAM STREAM: ISPPRE SysMMU translating: not used\n"); return false; }
+    }
     /* 4 the PHY: isolation bypass, reset cleared then released [phy], then its configuration */
     if (!(cst_rd(cst_pmu, 0x70C) & 1)) { cst_phy_iso_mine = true; cst_bits(cst_pmu, 0x70C, 0, 1, 1); }
     cst_bits(cst_sysreg, 0x500, 0, 1, 0);
