@@ -38,6 +38,7 @@
 
 #if defined(B2L) && !XNU_TARGET_OS_OSX    /* B2L: iOS only; macOS keeps B2LM2Scaler.cpp's CPU copier */
 #include "b2l_m2m_core.h"
+#include "B2LMscl.h"      /* B2L: the 9820's hardware scaler, when it can do the transfer */
 
 #define M2M_LOG "hakios: m2m: "
 
@@ -175,6 +176,7 @@ AppleM2ScalerCSCDriver::start(IOService *provider)
 	setProperty("IOSurfaceAcceleratorCapabilitiesDict", caps);
 	caps->release();
 	setProperty(kIOUserClientClassKey, "HakiosM2MScalerUserClient");
+	b2l_mscl_reserve();
 	registerService();
 	IOLog(M2M_LOG "AppleM2ScalerCSCDriver registered: the CPU's scaler, '420v' '420f' 'x420' 'xf20' in and out, "
 	    "up %ux down %ux, rotation and flips, 256-phase bilinear, box when down\n", M2M_MAX_UPSCALE, M2M_MAX_DOWNSCALE);
@@ -351,7 +353,9 @@ HakiosM2MScalerUserClient::transform(IOExternalMethodArguments *args)
 		j.taps = (uint64_t *)IOMalloc(tap_bytes);
 		j.ntaps = j.taps ? tap_bytes / sizeof(uint64_t) : 0;
 		t1 = mach_absolute_time();
-		m2m_run(&j);
+		if (!b2l_mscl_run(&j)) {
+			m2m_run(&j);
+		}
 		t2 = mach_absolute_time();
 		if (j.taps) {
 			IOFree(j.taps, tap_bytes);
