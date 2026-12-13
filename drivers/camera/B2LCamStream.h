@@ -350,10 +350,14 @@ static bool cst_start(void)
     b2l_batt_wr(b2l_cs_top, 0x20a0, cst_found[0] | (1u << 20) | (1u << 21));
     uint32_t div = ~0u;
     PE_parse_boot_argn("b2l_camstream_ispdiv", &div, sizeof(div));
+    uint32_t mux0 = b2l_batt_rd(b2l_cs_top, 0x1094), div0 = b2l_batt_rd(b2l_cs_top, 0x1884);
     if (div <= 15) {                                                   /* the vddi table's: 0 at NM, 3 at UD */
         b2l_batt_wr(b2l_cs_top, 0x1094, b2l_batt_rd(b2l_cs_top, 0x1094) & ~3u);
         b2l_batt_wr(b2l_cs_top, 0x1884, (b2l_batt_rd(b2l_cs_top, 0x1884) & ~0xfu) | div);
     }
+    /* Scion on the S9: CSIS0 overflowed every frame at an ISPPRE bus of 233 MHz, none at 466 (hakios.exynos_camera_rear.c) */
+    b2l_diag_record("B2L CAM STREAM: CMU_TOP ISPPRE_BUS mux %x div %x -> mux %x div %x (b2l_camstream_ispdiv %d)\n", mux0, div0,
+        b2l_batt_rd(b2l_cs_top, 0x1094), b2l_batt_rd(b2l_cs_top, 0x1884), (int)div);
     cst_found[1] = cst_rd(cst_cmu, 0x100);
     cst_wr(cst_cmu, 0x100, cst_found[1] | (1u << 4));
     cst_wait(cst_cmu, 0x100, 1u << 7, 0, 1000);
