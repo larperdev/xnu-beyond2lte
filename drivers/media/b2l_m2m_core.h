@@ -406,6 +406,39 @@ m2m_run_plane_box(const struct m2m_job *j, int chroma, const struct m2m_geom *g,
 			xt[(size_t)(i - i0) * g->nx + tx] = m2m_tap(g, x, 0);
 		}
 	}
+	/*
+	 * Exactly half each way, 8 bits, no conversion, every tap on a sample (phase 0) and the two taps of a column side by
+	 * side: the box is (a + b + c + d + 2) / 4, what the general sums come to (65536 * sum / 4, rounded twice). The
+	 * preview's luma, 1440x1920 to 720x960: 50 ms on the phone in the loop below (0527).
+	 */
+	int whole = identity && sr->bits == 8 && dr->bits == 8 && g->nx == 2 && g->ny == 2 && comps == 1;
+	for (uint32_t i = i0; whole && i < i1; i++) {
+		const uint64_t *xs = xt + (size_t)(i - i0) * 2;
+		whole = (xs[0] >> 40) == 0 && (xs[1] >> 40) == 0 && (xs[1] & 0xfffff) == (xs[0] & 0xfffff) + 1 &&
+		    (xs[0] & 0xfffff) == (xt[0] & 0xfffff) + 2 * (uint64_t)(i - i0);
+	}
+	for (uint32_t k = k0; whole && k < k1; k++) {
+		int64_t b2 = 2 * ((int64_t)k - j->dy) + 1, px, py, y0, y1;
+		m2m_map(g, j->dw, j->dh, 1, b2, &px, &py);
+		y0 = py + (-1) * (g->ky / 4) - ((int64_t)1 << 31);
+		y1 = py + (1) * (g->ky / 4) - ((int64_t)1 << 31);
+		uint64_t t0 = m2m_tap(g, y0, 1), t1 = m2m_tap(g, y1, 1);
+		if ((t0 >> 40) != 0 || (t1 >> 40) != 0 || (t1 & 0xfffff) != (t0 & 0xfffff) + 1) {
+			whole = 0;
+			break;
+		}
+		const uint8_t *ra = sp->base + (size_t)(t0 & 0xfffff) * sp->bytes_per_row;
+		const uint8_t *rb = sp->base + (size_t)(t1 & 0xfffff) * sp->bytes_per_row;
+		uint8_t *o = dp->base + (size_t)k * dp->bytes_per_row;
+		uint32_t xa = (uint32_t)(xt[0] & 0xfffff);     /* column i reads xa + 2 (i - i0) and the next */
+		for (uint32_t i = i0; i < i1; i++) {
+			uint32_t x = xa + 2 * (i - i0);
+			o[i] = (uint8_t)((ra[x] + ra[x + 1] + rb[x] + rb[x + 1] + 2) >> 2);
+		}
+	}
+	if (whole) {
+		return 1;
+	}
 	for (uint32_t k = k0; k < k1; k++) {
 		int64_t b2 = chroma ? 4 * (int64_t)k + 2 - 2 * (int64_t)j->dy : 2 * ((int64_t)k - j->dy) + 1, px, py;
 		m2m_map(g, j->dw, j->dh, 1, b2, &px, &py);
