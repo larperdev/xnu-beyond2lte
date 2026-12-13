@@ -121,7 +121,10 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
       `drivers/camera/B2LCamStream.h`, d'après le pilote 9810 de Scion, valeurs du 9820 tirées de LineageOS). Sur le
       téléphone (0526) : 37 images de suite en mémoire, sans erreur, une fois le bus ISPPRE à sa vitesse maximale (trouvé
       au plus lent, CSIS0 débordait, comme Scion sur le S9) ; ISPPRE utilisé tel que trouvé, anneau réservé au démarrage.
-      Reste : l'image dans le viseur (couleurs, exposition), le flux activé par défaut. `b2l_camstream=1` (noyau construit avec les tables) : la première lecture allume le capteur, le domaine
+      **L'image du capteur s'affiche dans le viseur de l'Appareil photo (caméra arrière, 0526)** ; l'exposition automatique
+      de la bibliothèque règle le capteur (jusqu'à 37,9 ms, gain 16x). Environ 48 ms de CPU par image (lecture 4 ms,
+      statistiques 5 ms, images 38 ms). Reste : couleurs à vérifier, le flux activé par défaut, `cameracaptured` relancé
+      au passage avant/arrière (PID 522 puis 597, cause non vue). `b2l_camstream=1` (noyau construit avec les tables) : la première lecture allume le capteur, le domaine
       ISPPRE, la D-PHY et CSIS0, et donne ses images 2016x1512 au format RWFRAME1 ; sans le boot-arg, la mire.
 - [ ] Capteur arrière S5K2L4 (I2C0 adresse 0x10, MCLK0, reset gpg2-6, CSIS0) : alimentation et identifiant d'abord,
       puis un flux RAW10 dans `/dev/hakios-camera` à la place de la mire. Faits relevés : `exynos9820-beyond1lte_camera.dtsi`,
