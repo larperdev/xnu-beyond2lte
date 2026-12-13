@@ -40,6 +40,8 @@
 #define B2L_CAMSENSOR_H
 #if __has_include("b2l_camsensor_setfiles.h")
 #include "b2l_camsensor_setfiles.h"     /* tools/host/mk-camsensor-setfiles.py: Samsung's tables, never committed */
+#elif __has_include("generated/b2l_camsensor_setfiles.h")
+#include "generated/b2l_camsensor_setfiles.h"  /* where tools/srctree.py assemble puts drivers/camera/generated/ */
 #endif
 
 enum { CS_B03, CS_B02, CS_BUCK2, CS_RESET, CS_SEL, CS_MCLK };
@@ -321,13 +323,32 @@ static uint32_t b2l_cs_table_value(const uint32_t *t, unsigned n, uint32_t reg)
 }
 #endif
 
-static void b2l_cs_one(const struct b2l_cs_sensor *s, unsigned level)
+static void b2l_cs_bus(const struct b2l_cs_sensor *s, struct b2l_batt_bus *bus)
 {
-    struct b2l_batt_bus bus = {};
-    bus.pins = b2l_cs_p1; bus.off[0] = bus.off[1] = s->bus_off; bus.pin[0] = s->scl; bus.pin[1] = s->sda;
+    *bus = {};
+    bus->pins = b2l_cs_p1; bus->off[0] = bus->off[1] = s->bus_off; bus->pin[0] = s->scl; bus->pin[1] = s->sda;
+}
+/* Samsung's power-up; the number of steps taken (all of them: up) */
+static unsigned b2l_cs_up(const struct b2l_cs_sensor *s)
+{
     b2l_cs_mine[0] = b2l_cs_mine[1] = 0; b2l_cs_b2mine = false;
     unsigned done = 0;
     while (done < s->non && b2l_cs_do(s, &s->on[done], true)) ++done;
+    return done;
+}
+static void b2l_cs_down(const struct b2l_cs_sensor *s, unsigned done)
+{
+    bool clean = true;
+    for (unsigned i = 0; i < s->noff; ++i) clean = b2l_cs_do(s, &s->off[i], false) && clean;
+    b2l_diag_record("B2L CAM SENSOR: %s powered down (%u of %u steps up)%s\n", s->name, done, s->non,
+        clean && !b2l_cs_mine[0] && !b2l_cs_mine[1] && !b2l_cs_b2mine ? "" : ", A RAIL MAY BE LEFT ON");
+}
+
+static void b2l_cs_one(const struct b2l_cs_sensor *s, unsigned level)
+{
+    struct b2l_batt_bus bus;
+    b2l_cs_bus(s, &bus);
+    unsigned done = b2l_cs_up(s);
     if (done == s->non) {
         uint8_t id[2] = { 0 }, rev[2] = { 0 }, fc = 0;
         int e = b2l_cs_read(&bus, s->addr, 0x0000, id, 2);
@@ -360,32 +381,42 @@ static void b2l_cs_one(const struct b2l_cs_sensor *s, unsigned level)
         if (level >= 2) b2l_diag_record("B2L CAM SENSOR: no register tables in this kernel (tools/host/mk-camsensor-setfiles.py)\n");
 #endif
     }
-    bool clean = true;
-    for (unsigned i = 0; i < s->noff; ++i) clean = b2l_cs_do(s, &s->off[i], false) && clean;
-    b2l_diag_record("B2L CAM SENSOR: %s powered down (%u of %u steps up)%s\n", s->name, done, s->non,
-        clean && !b2l_cs_mine[0] && !b2l_cs_mine[1] && !b2l_cs_b2mine ? "" : ", A RAIL MAY BE LEFT ON");
+    b2l_cs_down(s, done);
+}
+
+/* the pins' and the CIS clocks' pages mapped, the two PMICs' buses set up (once; false: not usable) */
+static volatile uint8_t *b2l_cs_cmgp;               /* the ALIVE pins page the battery thread hands over */
+static bool b2l_cs_setup(void)
+{
+    static int state;                               /* 0 not tried, 1 ready, -1 refused */
+    if (state) return state > 0;
+    if (!b2l_cs_cmgp) return false;                 /* the battery thread has not run yet: ask again later */
+    state = -1;
+    b2l_cs_p0 = (volatile uint8_t *)ml_io_map(B2L_SOC_GPIO_PERIC0_PA, 0x1000);
+    b2l_cs_p1 = (volatile uint8_t *)ml_io_map(B2L_SOC_GPIO_PERIC1_PA, 0x1000);
+    b2l_cs_top = (volatile uint8_t *)ml_io_map(B2L_AUD_CMU_TOP_PA, 0x4000);
+    volatile uint8_t *cmu = (volatile uint8_t *)ml_io_map(B2L_AUD_CMU_PERIC1_PA, 0x4000);
+    if (!b2l_cs_p0 || !b2l_cs_p1 || !b2l_cs_top || !cmu) { b2l_diag_record("B2L CAM SENSOR: map failed\n"); return false; }
+    /* the PERIC1 pins only with their clocks open (b2l_torch_vib_probe) */
+    if (!b2l_aud_gate_open(b2l_batt_rd(b2l_cs_top, B2L_AUD_TOP_PERIC1_BUS)) || !b2l_aud_gate_open(b2l_batt_rd(cmu, B2L_AUD_P1_GPIO_PCLK)) ||
+        !b2l_aud_qch_open(b2l_batt_rd(cmu, B2L_AUD_P1_GPIO_QCH))) {
+        b2l_diag_record("B2L CAM SENSOR: peric1 gpio gated, nothing done\n");
+        return false;
+    }
+    /* S2MPB03 on gpm6-0/gpm7-0 (b2l_campmic_probe), S2MPB02 on gpp6-0/1 (b2l_torch_vib_probe) */
+    b2l_cs_pmic[0].pins = b2l_cs_cmgp; b2l_cs_pmic[0].off[0] = 0xC0; b2l_cs_pmic[0].off[1] = 0xE0;
+    b2l_cs_pmic[1].pins = b2l_cs_p1; b2l_cs_pmic[1].off[0] = b2l_cs_pmic[1].off[1] = 0x40; b2l_cs_pmic[1].pin[1] = 1;
+    state = 1;
+    return true;
 }
 
 /* boot-arg b2l_camsensor: 0 (default) nothing; 1 each sensor up, its ID, down; 2 also its tables written */
 static void b2l_camsensor_probe(volatile uint8_t *cmgp)
 {
     uint32_t level = 0;
+    b2l_cs_cmgp = cmgp;                             /* B2LCamStream.h powers the wide one later, on demand */
     PE_parse_boot_argn("b2l_camsensor", &level, sizeof(level));
-    if (!level || !cmgp) return;
-    b2l_cs_p0 = (volatile uint8_t *)ml_io_map(B2L_SOC_GPIO_PERIC0_PA, 0x1000);
-    b2l_cs_p1 = (volatile uint8_t *)ml_io_map(B2L_SOC_GPIO_PERIC1_PA, 0x1000);
-    b2l_cs_top = (volatile uint8_t *)ml_io_map(B2L_AUD_CMU_TOP_PA, 0x4000);
-    volatile uint8_t *cmu = (volatile uint8_t *)ml_io_map(B2L_AUD_CMU_PERIC1_PA, 0x4000);
-    if (!b2l_cs_p0 || !b2l_cs_p1 || !b2l_cs_top || !cmu) { b2l_diag_record("B2L CAM SENSOR: map failed\n"); return; }
-    /* the PERIC1 pins only with their clocks open (b2l_torch_vib_probe) */
-    if (!b2l_aud_gate_open(b2l_batt_rd(b2l_cs_top, B2L_AUD_TOP_PERIC1_BUS)) || !b2l_aud_gate_open(b2l_batt_rd(cmu, B2L_AUD_P1_GPIO_PCLK)) ||
-        !b2l_aud_qch_open(b2l_batt_rd(cmu, B2L_AUD_P1_GPIO_QCH))) {
-        b2l_diag_record("B2L CAM SENSOR: peric1 gpio gated, nothing done\n");
-        return;
-    }
-    /* S2MPB03 on gpm6-0/gpm7-0 (b2l_campmic_probe), S2MPB02 on gpp6-0/1 (b2l_torch_vib_probe) */
-    b2l_cs_pmic[0].pins = cmgp; b2l_cs_pmic[0].off[0] = 0xC0; b2l_cs_pmic[0].off[1] = 0xE0;
-    b2l_cs_pmic[1].pins = b2l_cs_p1; b2l_cs_pmic[1].off[0] = b2l_cs_pmic[1].off[1] = 0x40; b2l_cs_pmic[1].pin[1] = 1;
+    if (!level || !b2l_cs_setup()) return;
     b2l_diag_record("B2L CAM SENSOR: level %u, %s\n", level,
 #ifdef B2L_CAMSENSOR_SETFILES
         "with register tables"
