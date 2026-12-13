@@ -3,7 +3,7 @@
  * streams 2016 x 1512 RAW10 at 30 frames a second over four MIPI lanes into CSIS0 of the Exynos 9820; CSIS0's write
  * DMA (VC0) puts each frame into a ring of four buffers; read() hands the newest one to user space in Scion's RWFRAME1
  * format (userland/camera27/hakios.camera.h: format 1, MIPI RAW10, four pixels in five bytes), which camera_isp.c
- * debayers. Off unless boot-arg b2l_camstream=1: without it read() keeps the test pattern (b2l_audio_seed.h).
+ * debayers. On by default (0526: the picture in the viewfinder); b2l_camstream=0 keeps the test pattern (b2l_audio_seed.h).
  *
  * Licence: APSL-2.0 as the rest of drivers/ (NOTICE.md, rule 2). The design (power, domain, PHY, link, ring with its
  * frame-pointer check, stop order, 16-bit pixels from the legacy DMA) follows Scion-Project/hackios-xnu-kernel
@@ -473,7 +473,7 @@ static int cst_frame_wait(unsigned ms)
  * only with b2l_camstream=1, and kept */
 extern "C" void b2l_camstream_reserve(void)
 {
-    uint32_t v = 0; PE_parse_boot_argn("b2l_camstream", &v, sizeof(v));
+    uint32_t v = 1; PE_parse_boot_argn("b2l_camstream", &v, sizeof(v));
     if (!v) return;
     if (cst_ring_get()) b2l_diag_record("B2L CAM STREAM: ring of %u bytes reserved at boot, pa %llx\n", CST_SLOT * CST_SLOTS, cst_pa);
 }
@@ -481,7 +481,7 @@ extern "C" void b2l_camstream_reserve(void)
 extern "C" int b2l_camstream_read(struct uio *uio)
 {
     static int on = -1;
-    if (on < 0) { uint32_t v = 0; PE_parse_boot_argn("b2l_camstream", &v, sizeof(v)); on = v != 0; }
+    if (on < 0) { uint32_t v = 1; PE_parse_boot_argn("b2l_camstream", &v, sizeof(v)); on = v != 0; }
     if (!on || !b2l_cs_cmgp) return ENODEV;
 #ifndef B2L_CAMSENSOR_SETFILES
     static bool said;
