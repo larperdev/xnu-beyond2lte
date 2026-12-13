@@ -54,6 +54,7 @@
 #define B2L_CAMSTREAM_H
 #include <sys/uio.h>
 #include <sys/errno.h>
+#include "B2LCamFocus.h"    /* B1L-0527: the lens motor, with the sensor */
 
 #define CST_W           2016u
 #define CST_H           1512u
@@ -301,6 +302,7 @@ static void cst_stop(const char *why)
         cst_domain_mine = false;
     }
     if (cst_found[0] != ~0u) { cst_wr(b2l_cs_top, 0x20a0, cst_found[0]); cst_found[0] = ~0u; }
+    cfo_down();                                                       /* the lens at rest while VDDAF is on */
     if (cst_sensor_steps) { b2l_cs_down(&b2l_cs_sensors[0], cst_sensor_steps); cst_sensor_steps = 0; }
     cst_running = false;
 }
@@ -329,6 +331,7 @@ static bool cst_start(void)
         if (e != BATT_OK) { b2l_diag_record("B2L CAM STREAM: table %u stopped at entry %u (%s)\n", k, at, b2l_cs_err(e)); return false; }
     }
     cst_exposure(1000, 0x20, 0);
+    cfo_up();
     b2l_diag_record("B2L CAM STREAM: S5K2L4 id %02x%02x, tables written, exposure %u lines gain %x frame %u\n", id[0], id[1],
         cst_lines, cst_gain, cst_flines);
     /* 2 the ISPPRE domain [pd] [smc] */
@@ -514,7 +517,7 @@ extern "C" int b2l_camstream_read(struct uio *uio)
     h.format = 1; h.bayer = 1; h.black = 64; h.sequence = ++cst_seq; h.time = now;   /* [cis] GR_BG */
     h.exposure_lines = cst_lines; h.line_ns = CST_LINE_NS; h.gain = cst_gain; h.gain_unity = 0x20; h.gain_max = 0x200;
     h.frame_lines = cst_flines; h.frame_lines_min = CST_FRAME_LINES; h.frame_lines_max = 0xffff; h.margin = CST_MARGIN;
-    h.sensor = b2l_cs_sensors[0].hakios; h.focus = 0xffffffffu;
+    h.sensor = b2l_cs_sensors[0].hakios; h.focus = cfo_focus();
     if (uio_resid(uio) < (user_ssize_t)sizeof(h)) return EINVAL;
     int e = uiomove((const char *)&h, sizeof(h), uio);
     if (e || uio_resid(uio) <= 0) return e;                           /* a header-sized buffer learns the size only */
@@ -541,11 +544,12 @@ extern "C" int b2l_camstream_read(struct uio *uio)
 #endif
 }
 
-/* write()'s commands: 1 EXPOSURE (a lines, b gain, c frame lines). ENODEV: not this driver's (test pattern) */
+/* write()'s commands: 1 EXPOSURE (a lines, b gain, c frame lines), 4 FOCUS (a 0-1023). ENODEV: not this driver's (test pattern) */
 extern "C" int b2l_camstream_command(uint32_t command, uint32_t a, uint32_t b, uint32_t c)
 {
     if (!cst_running || !cst_lock) return ENODEV;
     if (command == 1) { IOLockLock(cst_lock); if (cst_running) cst_exposure(a, b, c); IOLockUnlock(cst_lock); }
+    if (command == 4) { IOLockLock(cst_lock); if (cst_running) cfo_go(a); IOLockUnlock(cst_lock); }   /* HAKIOS_CAMERA_FOCUS */
     return 0;
 }
 
