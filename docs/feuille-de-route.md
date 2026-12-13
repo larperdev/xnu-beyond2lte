@@ -139,8 +139,11 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
       tables (mode d'aperçu : 2L4 et 3M3 2016x1512 à 30, 3P9 2304x1728 à 60, quatre voies chacun, CSIS0/2/1).
       Les tables sont faites au build par `tools/host/mk-camsensor-setfiles.py` (jamais commitées). Reste : CSIS, DMA,
       le flux dans `/dev/hakios-camera`.
-- [ ] Scaler matériel MSCL du 9820 pour `AppleM2ScalerCSCDriver` (remplace le scaler CPU de 0522 : aperçu saccadé) :
-      domaine d'alimentation, horloges, SysMMU, registres, interruptions. En attendant, le scaler CPU accéléré (0527) :
+- [x] Scaler matériel MSCL du 9820 pour `AppleM2ScalerCSCDriver` (0529, `drivers/media/B2LMscl.h`) : NV12 8 bits, même
+      format, sans rotation, destination entière, 4x en réduction au plus ; tampons contigus sous 4 Go réservés au
+      démarrage, SysMMU G2D2 en contournement. Sur le téléphone : 1440x1920 vers 720x960 en 2,6 ms (CPU : 27 ms en 0528,
+      80 ms en 0526), 720x960 vers 368x480 en 1 ms (12 ms). Le reste au CPU. Reste : écrire directement dans les
+      surfaces (SysMMU) au lieu des copies, les couleurs à vérifier à l'oeil. En attendant, le scaler CPU accéléré (0527) :
       ses deux transferts par image de l'aperçu prenaient 80 + 14 ms sur le téléphone (0526), 4,7 fois moins sur le
       Mac avec les positions des taps calculées une fois par colonne et par ligne (même résultat au bit près). Sur le
       téléphone (0528, avec la luminance réduite de moitié en moyenne directe de 4 pixels) : 27 + 12 ms au lieu de 80 + 14.
