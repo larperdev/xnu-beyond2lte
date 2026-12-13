@@ -142,7 +142,8 @@ fait l'appareil photo, les capteurs, l'USB, la partition data, le modem.
 - [ ] Scaler matériel MSCL du 9820 pour `AppleM2ScalerCSCDriver` (remplace le scaler CPU de 0522 : aperçu saccadé) :
       domaine d'alimentation, horloges, SysMMU, registres, interruptions. En attendant, le scaler CPU accéléré (0527) :
       ses deux transferts par image de l'aperçu prenaient 80 + 14 ms sur le téléphone (0526), 4,7 fois moins sur le
-      Mac avec les positions des taps calculées une fois par colonne et par ligne (même résultat au bit près).
+      Mac avec les positions des taps calculées une fois par colonne et par ligne (même résultat au bit près). Sur le
+      téléphone (0528, avec la luminance réduite de moitié en moyenne directe de 4 pixels) : 27 + 12 ms au lieu de 80 + 14.
 - [x] Débruitage de l'aperçu (0526, bibliothèque) : couleur moyennée sur 3x3 cellules, vert lissé selon le gain.
 - [ ] ISP matériel du 9820 (fimc-is : 3AA, ISP, MCSC) à la place du dématriçage CPU de `camera_isp.c` :
       firmware de l'ISP, setfiles, SysMMU ISPPRE/ISPLP/ISPHQ.
