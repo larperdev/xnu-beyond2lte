@@ -39,27 +39,29 @@ Nothing is repartitioned: every system lives in existing partitions.
 iOS 27.2 (24B119) of the iPhone17,2, prepared as described in
 [docs/ios27.md](docs/ios27.md):
 
-| Component | Status on the S10 (build 0495, 9 December 2026) |
+| Component | Status on the S10 (build 0529, 13 December 2026) |
 | --- | --- |
 | Boot to SpringBoard | Works |
 | Display and Liquid Glass | Works; no artifacts or tearing |
-| GPU (Mali-G76 through Mesa/Panfrost) | Active for backboardd and apps; each program's tiler heap now takes 32 MB of the shared 4 GB GPU address space, not 128 MB (0495) |
+| GPU (Mali-G76) | Three drivers, picked in the boot menu: the native one updated from Scion's iOS 27 mali-metal (default), PanVK, and the old native one. The default draws correctly but slowly at times, with small flickering rectangles and short hangs |
 | Touch, keyboard | Work; the keyboard is fluid since dictation is turned off in UIKit (0493) |
 | Wi-Fi | Works: networks join and the Internet answers (0494) |
 | Bluetooth | Turns on and pairs (0494, bluetoothd's platform forced) |
 | Speaker | Works without stutter with HakiOS's current HAL plug-in (0495) |
 | Bluetooth audio | Plays, but stutters |
-| Microphone | Does not work: the S10 kernel has no capture driver (`/dev/hakios-mic`) |
+| Microphone | Codec and `/dev/hakios-mic` capture driver in place (0516-0517), but Voice Memos stops as soon as recording starts |
 | Safari | Pages load, drawn by the CPU (WebKit's GPU process gets no GPU, no JIT); downloads stop at the end (`WebKitBlobResource` error 1) |
 | News | Loads |
 | Weather | Opens without crashing since 0495, but finds no place |
 | Stocks, App Store | Load forever |
 | Calendar | Stays black |
 | Screenshots | Taken, but never saved to Photos (`DCIM` stays empty) |
-| Geometry Dash (OpenGL ES) | Runs, but the screen shows a frozen picture; the right picture appears only in the closing animation |
-| Control Center symbols | Only their antialiased edge is drawn, not the fill ([GPU notes](docs/gpu/ARCHITECTURE.md), [iOS 27 notes](docs/ios27.md)) |
+| Geometry Dash (OpenGL ES) | Runs and draws on the new native driver; no sound |
+| Control Center symbols | Drawn whole on the new native driver; only their edge on the old one ([GPU notes](docs/gpu/ARCHITECTURE.md)) |
 | Settings | Opens; killed by FrontBoard's watchdog (`0x8badf00d`) a few times |
-| Battery, brightness | Worked on iOS 26; not yet checked on iOS 27 |
+| Flashlight | Works from Control Center and the Camera app, with its brightness levels, no time limit (0520) |
+| Camera (back, wide) | The real S5K2L4 sensor in the Camera app, autofocus (AK7374), preview scaled by the Exynos MSCL hardware scaler (0529); still slow (picture processing on the CPU, about 40-50 ms a frame); front camera is a test pattern; telephoto and ultra wide not yet streaming |
+| Battery, brightness | Charging shown steadily while on a cable; brightness not yet checked on iOS 27 |
 | Security | Development only: kernel-emulated ARM64e PAC, no SEP, unencrypted HFS |
 
 ## Building and installing iOS 27
