@@ -177,11 +177,25 @@ extern void IOSleep(unsigned milliseconds);
 #include <kern/clock.h>
 static uint64_t b2l_cam_seq, b2l_cam_last;
 static uint32_t b2l_cam_sensor = 1;
+/* B1L-0523: the S5K2L4's own frames (drivers/camera/B2LCamStream.h, boot-arg b2l_camstream=1); ENODEV: the pattern */
+extern int b2l_camstream_read(struct uio *uio);
+extern int b2l_camstream_command(uint32_t command, uint32_t a, uint32_t b, uint32_t c);
+extern void b2l_camstream_close(void);
+static int
+b2l_hcam_close(dev_t dev, int flags, int devtype, struct proc *p)
+{
+	b2l_camstream_close();
+	return b2l_haud_close(dev, flags, devtype, p);
+}
 static int
 b2l_hcam_read(__unused dev_t dev, struct uio *uio, __unused int ioflag)
 {
 	struct b2l_cam_frame h;
 	if (uio_resid(uio) < (user_ssize_t)sizeof(h)) return EINVAL;
+	if (b2l_cam_sensor == 1) {
+		int se = b2l_camstream_read(uio);
+		if (se != ENODEV) return se;
+	}
 	uint64_t now = mach_absolute_time(), ns = 0;
 	absolutetime_to_nanoseconds(now - b2l_cam_last, &ns);
 	if (b2l_cam_last && ns < 33333333) IOSleep((unsigned)((33333333 - ns) / 1000000) + 1);
@@ -217,11 +231,12 @@ b2l_hcam_write(__unused dev_t dev, struct uio *uio, __unused int ioflag)
 	int e = uiomove((caddr_t)&c, sizeof(c), uio);
 	if (e) return e;
 	if (c.command == 3 && c.a <= 4) b2l_cam_sensor = c.a;  /* HAKIOS_CAMERA_SENSOR: the frames say which was asked */
+	else b2l_camstream_command(c.command, c.a, c.b, c.c);
 	uio_setresid(uio, 0);                                 /* what follows (a kept picture) is not used */
 	return 0;
 }
 static const struct cdevsw b2l_hcam_cdevsw = {
-	.d_open = b2l_haud_open, .d_close = b2l_haud_close, .d_read = b2l_hcam_read,
+	.d_open = b2l_haud_open, .d_close = b2l_hcam_close, .d_read = b2l_hcam_read,
 	.d_write = b2l_hcam_write, .d_ioctl = eno_ioctl, .d_stop = eno_stop,
 	.d_reset = eno_reset, .d_ttys = NULL, .d_select = eno_select,
 	.d_mmap = eno_mmap, .d_strategy = eno_strat, .d_reserved_1 = eno_getc,
