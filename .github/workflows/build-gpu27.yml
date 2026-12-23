@@ -59,8 +59,9 @@ jobs:
         run: |
           set -euo pipefail
           out/panvk/hostenv/bin/python3 -m venv out/venv312
-          out/venv312/bin/pip install --quiet --upgrade pip meson ninja mako pyyaml packaging
+          out/venv312/bin/pip install --quiet --upgrade pip meson ninja cmake mako pyyaml packaging
           out/venv312/bin/meson --version
+          out/venv312/bin/cmake --version | head -1
 
       - name: Rust 1.98.0 + aarch64-apple-ios
         run: |
@@ -105,6 +106,28 @@ jobs:
           export PATH=$O/hostenv/bin:$PWD/out/rust/cargo/bin:$PWD/out/venv312/bin:\$PATH
           EOF
           cat out/env.sh
+
+      - name: SPIRV-LLVM-Translator v23.1.3 (LLVMSPIRVLib for Mesa's host CLC tools)
+        run: |
+          set -euo pipefail
+          . out/env.sh
+          set -e
+          mkdir -p out/spirv
+          git init -q out/spirv/headers
+          git -C out/spirv/headers fetch -q --depth 1 https://github.com/KhronosGroup/SPIRV-Headers cb42dec3830d3ac67fa449ecdc0c0f73d5e74498
+          git -C out/spirv/headers checkout -q FETCH_HEAD
+          git init -q out/spirv/translator
+          git -C out/spirv/translator fetch -q --depth 1 https://github.com/KhronosGroup/SPIRV-LLVM-Translator db5855d76a0ff33228bcf48032b350b25dcdbcf2
+          git -C out/spirv/translator checkout -q FETCH_HEAD
+          cmake -S out/spirv/translator -B out/spirv/build -G Ninja -DCMAKE_INSTALL_PREFIX="$O/hostenv" \
+            -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$O/hostenv/lib/cmake/llvm" \
+            -DLLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR="$PWD/out/spirv/headers" \
+            -DLLVM_SPIRV_INCLUDE_TESTS=OFF -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_CXX_FLAGS="-I$O/hostenv/include" \
+            -DCMAKE_EXE_LINKER_FLAGS="-L$O/hostenv/lib -Wl,-rpath,$O/hostenv/lib"
+          ninja -C out/spirv/build install
+          ls -l "$O/hostenv/lib/pkgconfig/LLVMSPIRVLib.pc"
+          "$O/hostenv/bin/pkg-config" --modversion LLVMSPIRVLib
 
       - name: PanVK (Mesa 26.2.6 for iOS arm64 + host CLC tools)
         run: |
