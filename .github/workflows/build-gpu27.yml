@@ -48,7 +48,7 @@ jobs:
           chmod +x out/bin/micromamba
           export MAMBA_ROOT_PREFIX="$PWD/out/mamba"
           out/bin/micromamba create -y -p "$PWD/out/panvk/hostenv" -c conda-forge \
-            llvmdev=23 llvm-tools=23 clang=23 clangxx=23 bison flex pkg-config spirv-tools \
+            llvmdev=23 llvm-tools=23 clang=23 clangxx=23 clangdev=23 bison flex pkg-config spirv-tools \
             python=3.12 meson ninja
           out/bin/micromamba create -y -p "$PWD/out/panvk/libclc-env" -c conda-forge libclc
           ls out/panvk/hostenv/bin/llvm-config out/panvk/hostenv/bin/llvm-as out/panvk/hostenv/bin/meson out/panvk/hostenv/bin/ninja
