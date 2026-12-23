@@ -322,7 +322,7 @@ b2l_probe_selected(void)
 			printf("B2L UFS: USERDATA slice off=%u GiB len=%u GiB rejected\n", off_gib, len_gib);
 			return;
 		}
-		if (size_gib) {   /* off_gib may be 0: slice at the start of USERDATA */
+		if (len_gib) {   /* off_gib may be 0: slice at the start of USERDATA */
 			base += off; size = len;
 			b2l_root_slice_off = off; b2l_root_slice_len = len;
 			printf("B2L UFS: USERDATA slice off=%u GiB len=%u GiB\n", off_gib, len_gib);
