@@ -9,11 +9,16 @@ derived from [malthiscode/ios-b1lte](https://github.com/malthiscode/ios-b1lte) (
 [orhunnx/beyond2lte-ios](https://github.com/orhunnx/beyond2lte-ios) and
 [orhunnx/beyond2lte-uefi](https://github.com/orhunnx/beyond2lte-uefi).
 
-> **Status: active bring-up.** The kernel builds and boots XNU through UEFI, XnuLoader,
-> UFS/GPT validation and iokit bring-up. First device boot stopped at `IOKitBSDInit` with
-> `B2L UFS: requested HFS root unavailable: 6` because the `0..32 GiB` USERDATA root slice was
-> rejected (`b2l_ufs_root_slice` required a non-zero offset). Fixed in `48e7f7e`; the rebuilt
-> kernel is being tested. This is an experimental research project, not a product.
+> **Status: boots iOS 27 to the Home Screen (2026-12-23).** The kernel builds and boots XNU
+> through UEFI, XnuLoader, UFS/GPT validation, `IOKitBSDInit`, HFSX root mount, launchd,
+> backboardd and SpringBoard on the physical S10+. Touch, SpringBoard icons/widgets, Settings
+> and Liquid Glass settings work; **Wi-Fi and Bluetooth work**. The UI is currently drawn by
+> the CoreAnimation CPU renderer: the Metal/GPU userland sets are not yet on SYSTEM, so Liquid
+> Glass blur/refraction is absent. Open issues: negative iPhone Storage accounting
+> (`-792 GB of Zero KB used`), native app-migration bootstrap skipped (payload not built), no
+> audio plug-in or camera work yet. The first USERDATA-slice rejection (`requested HFS root
+> unavailable: 6`) was fixed in `48e7f7e`/`aa4b4e8`; the booted kernel is build `51394503069`.
+> This is an experimental research project, not a product.
 
 ## Target hardware
 
@@ -96,14 +101,21 @@ here.
 
 ## Known limitations / still to do
 
-- **First boot after the UFS slice fix is pending.**
+- **GPU/Metal userland sets are not deployed yet** (`b2l-metal27-v1`: `StarbiteMetal`,
+  `libmali_metal.dylib`, `libvulkan_panfrost.dylib`; old fallback sets `b2l-metal-v189`,
+  `b2l-gl-v9`/`v14`). The seed's `b2l_metal_publish()` also stops at missing old sets before
+  reaching the iOS 27 publication block, so it must be patched to publish independently when
+  the sets are added. Until then SpringBoard uses CPU rendering and Liquid Glass blur/effects
+  do not draw. Kills git switch `b2l_gpu=native|panvk|old` in the boot menu.
+- **iPhone Storage shows `-792 GB of Zero KB used`** and app storage detail fails to load
+  (disk0/Media capacity accounting across the 32 GiB root slice inside 110.9 GiB USERDATA).
 - **Native app-migration bootstrap** (`b2l-system-app-bootstrap-v4`) is not built: it needs an
   Apple-derived `b2l_userspace_payload.h` generated from the iOS 27 `launchd.plist` with Xcode.
   Until then the seed logs `bootstrap payload not built; native migration launcher not published`
-  and the staged system apps stay under `/private/var/staged_system_apps`.
-- **GPU/Metal userland sets** (`gpu/scion27` native driver / PanVK) and the HakiOS audio plug-in
-  (`b2l-audio-v3`) are not yet built and placed on SYSTEM. First boot may fall back to CPU
-  rendering / no audio.
+  and the staged system apps stay under `/private/var/staged_system_apps` (the Home Screen still
+  shows the system app icons).
+- **Audio plug-in** (`b2l-audio-v3`) is not placed on SYSTEM yet; camera/torch, sensors and
+  other subsystems are untested.
 - macOS 27 dual boot is not configured for the 128 GB layout.
 - Upstream limitations remain: no App Store downloads, Apple ID/iCloud, Secure Enclave, and no
   cellular modem/calls/SMS. See [docs/ios27.md](docs/ios27.md) (French) and
