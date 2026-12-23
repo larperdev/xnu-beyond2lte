@@ -152,15 +152,18 @@ static void b2l_gl_publish(vfs_context_t ctx)
 {
     int on = 1; PE_parse_boot_argn("b2l_gl", &on, sizeof(on));
     if (!on) { printf("B2L GL: disabled\n"); return; }
-    int e = b2l_apps_directory("/usr/local", ctx);
-    if (!e) e = b2l_apps_directory("/usr/local/lib", ctx);
-    if (!e) e = b2l_apps_directory("/usr/local/lib/b2l-gl-v9", ctx);
-    if (!e) e = b2l_gl_publish_one("b2l-gl-v9/libOSMesa.8.dylib", "/usr/local/lib/b2l-gl-v9/libOSMesa.8.dylib", "/usr/local/lib/b2l-gl-v9/.libOSMesa.8.dylib", ctx);
-    if (!e) e = b2l_gl_publish_one("b2l-gl-v9/libb2l-gl.dylib", "/usr/local/lib/b2l-gl-v9/libb2l-gl.dylib", "/usr/local/lib/b2l-gl-v9/.libb2l-gl.dylib", ctx);
-    /* B1L-0342: OpenGL ES for apps (scripts/build-gl-app.sh), beside v9's Mesa which it links to */
-    if (!e) e = b2l_apps_directory("/usr/local/lib/b2l-gl-v14", ctx);
-    if (!e) e = b2l_gl_publish_one("b2l-gl-v14/libb2l-gl-app.dylib", "/usr/local/lib/b2l-gl-v14/libb2l-gl-app.dylib", "/usr/local/lib/b2l-gl-v14/.libb2l-gl-app.dylib", ctx);
-    printf("B2L GL: publication error=%d\n", e);
+    int e9 = EIO, e14 = EIO;
+    if (!b2l_apps_directory("/usr/local", ctx) && !b2l_apps_directory("/usr/local/lib", ctx)) {
+        if (!b2l_apps_directory("/usr/local/lib/b2l-gl-v9", ctx)) {
+            e9 = b2l_gl_publish_one("b2l-gl-v9/libOSMesa.8.dylib", "/usr/local/lib/b2l-gl-v9/libOSMesa.8.dylib", "/usr/local/lib/b2l-gl-v9/.libOSMesa.8.dylib", ctx);
+            if (!e9) e9 = b2l_gl_publish_one("b2l-gl-v9/libb2l-gl.dylib", "/usr/local/lib/b2l-gl-v9/libb2l-gl.dylib", "/usr/local/lib/b2l-gl-v9/.libb2l-gl.dylib", ctx);
+        }
+        /* B1L-0342: OpenGL ES for apps (scripts/build-gl-app.sh), beside v9's Mesa which it links to.
+         * Each set is optional and published independently: a missing old set must not hide the other. */
+        if (!b2l_apps_directory("/usr/local/lib/b2l-gl-v14", ctx))
+            e14 = b2l_gl_publish_one("b2l-gl-v14/libb2l-gl-app.dylib", "/usr/local/lib/b2l-gl-v14/libb2l-gl-app.dylib", "/usr/local/lib/b2l-gl-v14/.libb2l-gl-app.dylib", ctx);
+    }
+    printf("B2L GL: publication errors: v9=%d v14=%d\n", e9, e14);
 }
 /* B1L-0044: Metal M1. The plug-in bundle Metal loads by MetalPluginName (B2LMetalV3, IOAcceleratorES service, B2LMetalAccel.cpp)
  * and the test library for backboardd, from SYSTEM's /b2l-metal-v1 (scripts/build-metal.sh). Kill switch: b2l_metal=0. */
@@ -168,19 +171,26 @@ static void b2l_metal_publish(vfs_context_t ctx)
 {
     int on = 1; PE_parse_boot_argn("b2l_metal", &on, sizeof(on));
     if (!on) { printf("B2L METAL: disabled\n"); return; }
-    int e = b2l_apps_directory("/System/Library/Extensions/B2LMetalV3.bundle", ctx);
-    if (!e) e = b2l_gl_publish_one("b2l-metal-v5/B2LMetalV3", "/System/Library/Extensions/B2LMetalV3.bundle/B2LMetalV3",
-        "/System/Library/Extensions/B2LMetalV3.bundle/.B2LMetalV3", ctx);
-    if (!e) e = b2l_gl_publish_one("b2l-metal-v5/Info.plist", "/System/Library/Extensions/B2LMetalV3.bundle/Info.plist",
-        "/System/Library/Extensions/B2LMetalV3.bundle/.Info.plist", ctx);
-    if (!e) e = b2l_apps_directory("/usr/local", ctx);
+    int e5 = 0, e = 0, m = 0;
+    /* Legacy v5 set (B2LMetalV3 bundle): optional; a missing old set no longer gates the newer sets. */
+    e5 = b2l_apps_directory("/usr/local", ctx);
+    if (!e5) e5 = b2l_apps_directory("/usr/local/lib", ctx);
+    if (!e5) e5 = b2l_apps_directory("/usr/local/lib/b2l-metal-v5", ctx);
+    if (!e5) e5 = b2l_gl_publish_one("b2l-metal-v5/libOSMesa.8.dylib", "/usr/local/lib/b2l-metal-v5/libOSMesa.8.dylib",
+        "/usr/local/lib/b2l-metal-v5/.libOSMesa.8.dylib", ctx);
+    {
+        int e5b = b2l_apps_directory("/System/Library/Extensions/B2LMetalV3.bundle", ctx);
+        if (!e5b) e5b = b2l_gl_publish_one("b2l-metal-v5/B2LMetalV3", "/System/Library/Extensions/B2LMetalV3.bundle/B2LMetalV3",
+            "/System/Library/Extensions/B2LMetalV3.bundle/.B2LMetalV3", ctx);
+        if (!e5b) e5b = b2l_gl_publish_one("b2l-metal-v5/Info.plist", "/System/Library/Extensions/B2LMetalV3.bundle/Info.plist",
+            "/System/Library/Extensions/B2LMetalV3.bundle/.Info.plist", ctx);
+        if (!e5b && !e5) e5 = 0; else if (e5b && !e5) e5 = e5b;
+    }
+    /* B1L-0051 (M3): Scion's Metal driver for the Mali and its test (scripts/build-metal-scion.sh, b2l-metal-v189).
+     * This is the "old" driver selected by b2l_gpu=old. */
+    e = b2l_apps_directory("/usr/local", ctx);
     if (!e) e = b2l_apps_directory("/usr/local/lib", ctx);
-    if (!e) e = b2l_apps_directory("/usr/local/lib/b2l-metal-v5", ctx);
-    if (!e) e = b2l_gl_publish_one("b2l-metal-v5/libOSMesa.8.dylib", "/usr/local/lib/b2l-metal-v5/libOSMesa.8.dylib",
-        "/usr/local/lib/b2l-metal-v5/.libOSMesa.8.dylib", ctx);   /* B1L-0048: Mesa + the Metal core (M2) */
-    /* B1L-0051 (M3): Scion's Metal driver for the Mali and its test, beside our M2 test (scripts/build-metal-scion.sh) */
     if (!e) e = b2l_apps_directory("/usr/local/lib/" B2L_METAL_SET, ctx);
-    /* B1L-0055: the v11 set below carries the test library too */
     static const char *const v7[] = { "libhakiosair.dylib", "libhakiosmetal.dylib", "libb2l-metal-drvtest.dylib", "libb2l-metal-test.dylib", "libb2l-metal-app.dylib" };   /* B1L-0079: M6a */
     for (unsigned i = 0; !e && i < sizeof(v7) / sizeof(v7[0]); i++) {
         char src[96], final[128], staging[128];
@@ -189,18 +199,17 @@ static void b2l_metal_publish(vfs_context_t ctx)
         snprintf(staging, sizeof(staging), "/usr/local/lib/" B2L_METAL_SET "/.%s", v7[i]);
         e = b2l_gl_publish_one(src, final, staging, ctx);
     }
-    /* B1L-0080 (M6b): the plug-in over Scion's driver, chosen by B2LMetalAccel.cpp when b2l_metal_ui is on */
     if (!e) e = b2l_apps_directory("/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle", ctx);
     if (!e) e = b2l_gl_publish_one(B2L_METAL_SET "/" B2L_METAL_PLUGIN, "/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle/" B2L_METAL_PLUGIN,
         "/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle/." B2L_METAL_PLUGIN, ctx);
     if (!e) e = b2l_gl_publish_one(B2L_METAL_SET "/" B2L_METAL_PLUGIN "-Info.plist", "/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle/Info.plist",
         "/System/Library/Extensions/" B2L_METAL_PLUGIN ".bundle/.Info.plist", ctx);
     /* the iOS 27 drivers (b2l_gpu=native|panvk, B2LMetalAccel.cpp): Scion's bundle with mali-metal and PanVK beside its
-     * frontend, and the two engines' on-phone tests */
+     * frontend, and the two engines' on-phone tests (gpu/scion27/b2l/mk-panvk-b2l.sh's stage -> SYSTEM:<set>). */
 #define B2L_M27_BUNDLE "/System/Library/Extensions/" B2L_METAL27_PLUGIN ".bundle"
-    if (!e) e = b2l_apps_directory(B2L_M27_BUNDLE, ctx);
-    if (!e) e = b2l_apps_directory(B2L_M27_BUNDLE "/_CodeSignature", ctx);
-    if (!e) e = b2l_apps_directory("/usr/local/bin", ctx);
+    m = b2l_apps_directory(B2L_M27_BUNDLE, ctx);
+    if (!m) m = b2l_apps_directory(B2L_M27_BUNDLE "/_CodeSignature", ctx);
+    if (!m) m = b2l_apps_directory("/usr/local/bin", ctx);
     static const char *const m27[][2] = {
         { "Info.plist", B2L_M27_BUNDLE "/Info.plist" },
         { B2L_METAL27_PLUGIN, B2L_M27_BUNDLE "/" B2L_METAL27_PLUGIN },
@@ -210,13 +219,13 @@ static void b2l_metal_publish(vfs_context_t ctx)
         { "m2vtest", "/usr/local/bin/m2vtest" },
         { "mmtest", "/usr/local/bin/mmtest" },
     };
-    for (unsigned i = 0; !e && i < sizeof(m27) / sizeof(m27[0]); i++) {
+    for (unsigned i = 0; !m && i < sizeof(m27) / sizeof(m27[0]); i++) {
         char src[96], staging[160];
         const char *slash = m27[i][1];
         for (const char *c = m27[i][1]; *c; c++) if (*c == '/') slash = c;   /* its last '/' */
         snprintf(src, sizeof(src), B2L_METAL27_SET "/%s", m27[i][0]);
         snprintf(staging, sizeof(staging), "%.*s/.%s", (int)(slash - m27[i][1]), m27[i][1], slash + 1);
-        e = b2l_gl_publish_one(src, m27[i][1], staging, ctx);
+        m = b2l_gl_publish_one(src, m27[i][1], staging, ctx);
     }
     /* 0505 showed the bundle gives no process a device without /var/local/mtl2-clients (HotMetal2.mm listed()), so
      * backboardd fell back to the CPU renderer on both engines: backboardd only, as Scion starts. mtl2-env turns on
@@ -238,7 +247,7 @@ static void b2l_metal_publish(vfs_context_t ctx)
         printf("B2L METAL: /var/local (iOS 27 bundle's switches) error=%d\n", le);
     }
     { int de = b2l_open_directory("/b2l-dump", ctx); printf("B2L METAL: /b2l-dump error=%d\n", de); }   /* B1L-0086 */
-    printf("B2L METAL: publication error=%d\n", e);
+    printf("B2L METAL: publication errors: legacy-v5=%d set-%s=%d metal27=%d\n", e5, B2L_METAL_SET, e, m);
 }
 /* B1L-0149: Broadcom WiFi firmware and NVRAM for B2LWifi.cpp, from SYSTEM:/b2l-wifi/ into kernel memory.
  * b2l_system_file_copy() is single-threaded and valid only before launchd, so the copy happens here;
