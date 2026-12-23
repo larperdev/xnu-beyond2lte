@@ -34,9 +34,9 @@ are not drawn yet; Wi-Fi and Bluetooth work.
 | --- | --- |
 | ![iOS 27 Settings → General](docs/images/s10plus-general.jpg) | ![iOS 27 Search and on-screen keyboard](docs/images/s10plus-search.jpg) |
 
-| Bluetooth: Sony WF-C510 connected |
-| --- |
-| ![iOS 27 Bluetooth settings with Sony WF-C510 connected](docs/images/s10plus-bluetooth.jpg) |
+<img src="docs/images/s10plus-bluetooth.jpg" width="360" alt="iOS 27 Bluetooth settings with Sony WF-C510 connected">
+
+*iOS 27 Bluetooth settings: Sony WF-C510 connected.*
 
 ## Target hardware
 
