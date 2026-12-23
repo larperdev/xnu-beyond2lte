@@ -75,18 +75,33 @@ jobs:
           df -h /
 
       - name: Toolchain
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
-          brew update
-          brew install llvm lld nasm acpica rsync sevenzip
+          # The runner already ships Homebrew's llvm@20 (clang, llvm-lib, llvm-rc, llvm-objcopy):
+          # avoid the huge `brew install llvm` bottle/source build. Only small tools are installed.
+          brew install nasm acpica rsync sevenzip || true
           mkdir -p out/llvm-bin
-          ln -sf "$(brew --prefix llvm)/bin/"* out/llvm-bin/
-          ln -sf "$(brew --prefix lld)/bin/lld-link" out/llvm-bin/lld-link
-          ln -sf "$(brew --prefix lld)/bin/ld.lld" out/llvm-bin/ld.lld
+          LLVM_PREFIX="$(brew --prefix llvm@20 2>/dev/null || true)"
+          if [[ -n "$LLVM_PREFIX" && -x "$LLVM_PREFIX/bin/clang" ]]; then
+            ln -sf "$LLVM_PREFIX/bin/"* out/llvm-bin/
+          else
+            brew install llvm
+            ln -sf "$(brew --prefix llvm)/bin/"* out/llvm-bin/
+          fi
+          if [[ ! -x "$LLVM_PREFIX/bin/lld-link" ]]; then
+            brew install lld
+            ln -sf "$(brew --prefix lld)/bin/lld-link" out/llvm-bin/lld-link
+            ln -sf "$(brew --prefix lld)/bin/ld.lld" out/llvm-bin/ld.lld
+          fi
+          for t in clang llvm-lib llvm-rc lld-link llvm-objcopy; do
+            test -x "out/llvm-bin/$t" || { echo "::error::missing LLVM tool $t"; ls out/llvm-bin | head -n 40; exit 1; }
+          done
+          out/llvm-bin/clang --version | head -n 2
           echo "CLANG_BIN=$GITHUB_WORKSPACE/out/llvm-bin" >> "$GITHUB_ENV"
           echo "$GITHUB_WORKSPACE/out/llvm-bin" >> "$GITHUB_PATH"
-          python3 -m venv out/venv
-          out/venv/bin/python -m pip install --quiet --upgrade pip cryptography
-          echo "PYTHON_COMMAND=$GITHUB_WORKSPACE/out/venv/bin/python" >> "$GITHUB_ENV"
+          echo "PYTHON_COMMAND=$(command -v python3)" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-path
           xcrun --sdk iphoneos --show-sdk-path
@@ -207,9 +222,10 @@ jobs:
           B2L_ARTIFACT_PASSWORD: ${{ secrets.B2L_ARTIFACT_PASSWORD }}
         run: |
           cd out/ci-boot
-          7zz a -t7z -mhe=on -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-boot.7z" \
+          SEVENZIP="$(command -v 7zz || command -v 7z)"
+          "$SEVENZIP" a -t7z -mhe=on -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-boot.7z" \
             boot.img manifest.json SHA256SUMS mach.development.b2l SILICIUM_UEFI.fd XnuLoader.efi >/dev/null
-          7zz t -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-boot.7z" >/dev/null
+          "$SEVENZIP" t -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-boot.7z" >/dev/null
           ls -l "../beyond2lte-boot.7z"
 
       - name: Upload
