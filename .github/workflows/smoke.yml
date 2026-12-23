@@ -5,23 +5,13 @@ on:
     branches: [beyond2lte-ci]
     paths: ['.github/workflows/smoke.yml']
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    steps:
-      - run: uname -a
-  mac15arm:
-    runs-on: macos-15
-    steps:
-      - run: uname -a; xcodebuild -version
-  mac15intel:
-    runs-on: macos-15-intel
-    steps:
-      - run: uname -a; xcodebuild -version
-  maclatest:
-    runs-on: macos-latest
-    steps:
-      - run: uname -a; xcodebuild -version
-  mac26intel:
+  inventory:
     runs-on: macos-26-intel
     steps:
-      - run: uname -a; xcodebuild -version
+      - run: |
+          echo "== brew llvm@20"
+          P="$(brew --prefix llvm@20 2>/dev/null || true)"; echo "prefix=$P"; ls "$P/bin" 2>/dev/null | grep -E '^(clang|llvm-lib|llvm-rc|llvm-objcopy|lld|ld\.lld|lld-link)$' || true
+          echo "== which tools"
+          for t in nasm iasl rsync 7z 7zz lld-link ld.lld clang llvm-objcopy; do printf '%s: ' "$t"; command -v "$t" || echo none; done
+          echo "== xcode"
+          xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk macosx --show-sdk-version
