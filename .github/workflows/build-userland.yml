@@ -1,0 +1,60 @@
+# Build the iOS 27 userland pieces the S10+ port needs beside the kernel:
+#   b2l-cam.dylib        camera bridge injected into cameracaptured (userland/camera27) --
+#                        camera viewfinder/stills and the Control Center flashlight
+#   b2l-audio-v3/        HakiosAudio.driver HAL plug-in (userland/hakios-audio)
+# staged on SYSTEM root; the kernel publishes them into the iOS root at boot.
+name: Build userland (camera + audio)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [beyond2lte-ci]
+    paths:
+      - 'userland/camera27/**'
+      - 'userland/hakios-audio/**'
+      - '.github/workflows/build-userland.yml'
+
+jobs:
+  userland:
+    name: b2l-cam.dylib + HakiosAudio.driver (iOS arm64/arm64e)
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build camera bridge (b2l-cam.dylib)
+        run: |
+          mkdir -p out/userland/b2l-audio-v3
+          bash userland/camera27/build.sh "$PWD/out/userland/b2l-cam.dylib"
+          file out/userland/b2l-cam.dylib
+          otool -L out/userland/b2l-cam.dylib | head -n 20
+
+      - name: Build audio HAL plug-in (HakiosAudio.driver, b2l-audio-v3)
+        run: |
+          rm -rf "$HOME/Developer/s10-port/build-audio"
+          bash userland/hakios-audio/build.sh
+          cp -R "$HOME/Developer/s10-port/build-audio/b2l-audio-v3/." out/userland/b2l-audio-v3/
+          ls -l out/userland out/userland/b2l-audio-v3
+          file out/userland/b2l-audio-v3/HakiosAudio
+
+      - name: Collect
+        run: |
+          (cd out/userland && find . -type f | sort | xargs shasum -a 256 | tee SHA256SUMS)
+          tar czf out/b2l-userland.tar.gz -C out/userland b2l-cam.dylib b2l-audio-v3 SHA256SUMS
+          ls -lh out/b2l-userland.tar.gz
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: b2l-userland
+          retention-days: 30
+          if-no-files-found: error
+          path: out/b2l-userland.tar.gz

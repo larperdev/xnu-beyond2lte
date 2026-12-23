@@ -303,6 +303,19 @@ static void b2l_wifi_fetch(void)
 }
 #include "b2l_audio_seed.h"   /* audio lots 3-4: /dev/hakios-audio + HakiosAudio.driver */
 #include "b2l_app_install.h"   /* B1L-0339: one .ipa as a plain app in /Applications */
+/* B1L-0519: the camera bridge cameracaptured is given (userland/camera27/build.sh -> SYSTEM:/b2l-cam.dylib).
+ * Everything camera and flashlight in iOS goes through cameracaptured; publishing the library from SYSTEM keeps
+ * b2l-cam.dylib out of the root image. Kill switch: b2l_cam_ios=0. */
+static void b2l_cam_publish(vfs_context_t ctx)
+{
+    int on = 1;
+    PE_parse_boot_argn("b2l_cam_ios", &on, sizeof(on));
+    if (!on) { printf("B2L CAMERA: ios side disabled (b2l_cam_ios=0)\n"); return; }
+    int e = b2l_apps_directory("/usr/local", ctx);
+    if (!e) e = b2l_apps_directory("/usr/local/lib", ctx);
+    if (!e) e = b2l_gl_publish_one("b2l-cam.dylib", "/usr/local/lib/b2l-cam.dylib", "/usr/local/lib/.b2l-cam.dylib", ctx);
+    printf("B2L CAMERA: /usr/local/lib/b2l-cam.dylib publication error=%d\n", e);
+}
 static void b2l_userspace_before_init(void)
 {
     int requested=0;PE_parse_boot_argn("b2l_userspace_bootstrap",&requested,sizeof(requested));
@@ -323,6 +336,7 @@ static void b2l_userspace_before_init(void)
     b2l_wifi_fetch();
     b2l_bt_seed(ctx);
     b2l_audio_seed(ctx);
+    b2l_cam_publish(ctx);
     b2l_kbd_dictation_patch(ctx);   /* B1L-0164 */
     b2l_app_install(ctx);   /* B1L-0339 */
     b2l_app_ls_reset(ctx);   /* B1L-0340 */
