@@ -1,4 +1,4 @@
-# beyond2lte-ios — XNU (iOS 27) bare-metal on the Galaxy S10+ Exynos
+# xnu-beyond2lte — XNU (iOS 27) bare-metal on the Galaxy S10+ Exynos
 
 Boot Apple's open-source XNU kernel and the unmodified **iOS 27.2 (24B119)** userland
 bare-metal on the **Samsung Galaxy S10+ (SM-G975F, `beyond2lte`, Exynos 9820)** — no emulator,
