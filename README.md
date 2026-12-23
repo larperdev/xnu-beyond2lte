@@ -103,8 +103,8 @@ The kernel seed publishes the SYSTEM files into the iOS root at boot:
    build epoch + camera setfile tables + embedded SpringBoard dylib, compiles
    `DEVELOPMENT ARM64 B2L`, and uploads `mach.development.b2l` inside a 7z archive encrypted
    with the `B2L_ARTIFACT_PASSWORD` repository secret.
-   Latest booted kernel: run `51430950565` → `b98aaf70…fead00` (19,724,088 B), packaged as
-   `boot-12` (`90a2d98b…8365fc7`, 24,297,632 B).
+   Latest booted kernel: run `51430950565` → `b98aaf70…fead00` (19,724,128 B), packaged as
+   `boot-12` (`90a2d98b…78365fc7`, 24,297,632 B).
 2. **UEFI firmware + loader** — built locally on Linux with clang/lld-link and EDK2 BaseTools
    (`scripts/build-boot-firmware.sh`, `B2L_ENABLE_TOUCH=1`):
    `out/mu/Build/beyond2ltePkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd` (4 MiB) and
