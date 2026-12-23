@@ -48,8 +48,8 @@ int b2l_ufs_root_slice(uint64_t part_size,uint32_t block_size,uint64_t off_gib,u
 {
  if(!off||!len||!block_size||(block_size&(block_size-1)))return EINVAL;
  *off=0;*len=0;
- if(!off_gib&&!size_gib){*len=part_size;return 0;}
- if(!off_gib||!size_gib)return EINVAL;
+ if(!size_gib){if(off_gib)return EINVAL;*len=part_size;return 0;}
+ /* off_gib=0 with a size is a slice at the start of the partition (e.g. 0..32 GiB on a 128 GB S10+). */
  uint64_t max_gib=part_size>>30;
  if(off_gib>max_gib||size_gib>max_gib-off_gib)return EINVAL;
  uint64_t o=off_gib<<30,l=size_gib<<30;
