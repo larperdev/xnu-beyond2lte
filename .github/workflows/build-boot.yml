@@ -1,32 +1,20 @@
-# Build XNU, the beyond2lte UEFI firmware with the embedded XnuLoader, and boot.img on a GitHub
-# macOS runner, so no local Mac is needed. Adapted from KYordan/ios-s10e's build-boot.yml
-# (itself from zekasio/beyond2lte-ios) for the ios-27 topic tree.
+# Build the XNU kernel (DEVELOPMENT ARM64 B2L) for the Galaxy S10+ (beyond2lte) on a GitHub
+# macOS runner. The UEFI firmware (Mu-Silicium + XnuLoader) and boot.img are built on the
+# local Linux host, where clang/lld-link are available (EDK2 needs lld-link, and Homebrew
+# builds LLVM from source on Intel macOS 26, so the runner only builds the Apple-side kernel).
 #
-# No iOS image is built here: the root and SYSTEM images contain Apple's binaries and are made
-# locally from the IPSW. The kernel embeds IPSW-derived payloads (SpringBoard/audio/BlueTool
-# seeds), and artifacts of a public repository are readable by any GitHub user, so the artifact
-# is uploaded inside a 7z archive encrypted with the B2L_ARTIFACT_PASSWORD repository secret.
-name: Build boot.img (XNU + beyond2lte UEFI)
+# The kernel embeds IPSW-derived payloads, and artifacts of a public repository are readable
+# by any GitHub user: the artifact is uploaded inside a 7z archive encrypted with the
+# B2L_ARTIFACT_PASSWORD repository secret.
+name: Build XNU kernel (beyond2lte)
 
 on:
   workflow_dispatch:
-    inputs:
-      enable_touch:
-        description: Initialize sec_ts in UEFI before the XNU handoff (B2LTouchDxe)
-        type: boolean
-        default: true
-      runner:
-        description: macOS runner image (macos-26-intel is the label that gets scheduled on this account)
-        type: choice
-        options: [macos-26-intel, xcode-27, macos-26, macos-15]
-        default: macos-26-intel
   push:
     branches: [beyond2lte-ci]
     paths:
       - 'kernel/**'
-      - 'boot/**'
       - 'platform/**'
-      - 'drivers/**'
       - 'scripts/**'
       - 'tools/srctree.py'
       - 'userland/**'
@@ -40,13 +28,10 @@ env:
   B2L_BOARD: beyond2lte
 
 jobs:
-  build:
-    name: XNU + beyond2lte UEFI + boot.img
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 180
-    env:
-      B2L_BOARD: beyond2lte
-      B2L_ENABLE_TOUCH: ${{ (github.event_name != 'workflow_dispatch' || inputs.enable_touch) && '1' || '0' }}
+  kernel:
+    name: XNU kernel (DEVELOPMENT ARM64 B2L)
+    runs-on: macos-26-intel
+    timeout-minutes: 150
 
     steps:
       - name: Artifact password present
@@ -54,7 +39,7 @@ jobs:
           B2L_ARTIFACT_PASSWORD: ${{ secrets.B2L_ARTIFACT_PASSWORD }}
         run: |
           [[ ${#B2L_ARTIFACT_PASSWORD} -ge 12 ]] || {
-            echo "::error::Set the B2L_ARTIFACT_PASSWORD repository secret (12+ characters): the kernel embeds IPSW-derived data and artifacts are only uploaded encrypted."
+            echo "::error::Set the B2L_ARTIFACT_PASSWORD repository secret (12+ characters)."
             exit 1; }
 
       - name: Checkout
@@ -62,50 +47,25 @@ jobs:
 
       - name: Workspace paths
         run: |
-          mkdir -p out/kdk out/deps out/build-env out/ci-boot
+          mkdir -p out/kdk out/deps out/build-env out/ci-kernel
           {
             echo "KDKROOT=$GITHUB_WORKSPACE/out/kdk"
             echo "B2L_DEPSROOT=$GITHUB_WORKSPACE/out/deps"
             echo "B2L_BUILD_ENV=$GITHUB_WORKSPACE/out/build-env"
-            echo "MU_WORK_TREE=$GITHUB_WORKSPACE/out/mu"
             echo "BUILD_JOBS=$(sysctl -n hw.ncpu)"
             echo "BUILD_MEMORY_BYTES=$(sysctl -n hw.memsize)"
           } >> "$GITHUB_ENV"
           uname -m
           df -h /
 
-      - name: Toolchain
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      - name: Toolchain (preinstalled, no Homebrew)
         run: |
-          # The runner already ships Homebrew's llvm@20 (clang, llvm-lib, llvm-rc, llvm-objcopy):
-          # avoid the huge `brew install llvm` bottle/source build. Only small tools are installed.
-          brew install nasm acpica rsync sevenzip || true
-          mkdir -p out/llvm-bin
-          LLVM_PREFIX="$(brew --prefix llvm@20 2>/dev/null || true)"
-          if [[ -n "$LLVM_PREFIX" && -x "$LLVM_PREFIX/bin/clang" ]]; then
-            ln -sf "$LLVM_PREFIX/bin/"* out/llvm-bin/
-          else
-            brew install llvm
-            ln -sf "$(brew --prefix llvm)/bin/"* out/llvm-bin/
-          fi
-          if [[ ! -x "$LLVM_PREFIX/bin/lld-link" ]]; then
-            brew install lld
-            ln -sf "$(brew --prefix lld)/bin/lld-link" out/llvm-bin/lld-link
-            ln -sf "$(brew --prefix lld)/bin/ld.lld" out/llvm-bin/ld.lld
-          fi
-          for t in clang llvm-lib llvm-rc lld-link llvm-objcopy; do
-            test -x "out/llvm-bin/$t" || { echo "::error::missing LLVM tool $t"; ls out/llvm-bin | head -n 40; exit 1; }
-          done
-          out/llvm-bin/clang --version | head -n 2
-          echo "CLANG_BIN=$GITHUB_WORKSPACE/out/llvm-bin" >> "$GITHUB_ENV"
-          echo "$GITHUB_WORKSPACE/out/llvm-bin" >> "$GITHUB_PATH"
-          echo "PYTHON_COMMAND=$(command -v python3)" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-path
           xcrun --sdk iphoneos --show-sdk-path
           xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          echo "PYTHON_COMMAND=$(command -v python3)" >> "$GITHUB_ENV"
 
       - name: Free runner disk
         run: |
@@ -150,31 +110,6 @@ jobs:
       - name: XNU source (pinned, patched, overlay)
         run: python3 tools/srctree.py kernel assemble --force
 
-      - name: Mu-Silicium + our overlay (beyond2lte)
-        run: |
-          python3 tools/srctree.py boot/firmware/mu assemble --force
-          # Mu_Basecore is a Mu-Silicium submodule not listed in boot/firmware/mu/UPSTREAM SUBMODULES.
-          git -C out/mu submodule update --init --depth 1 -- Mu_Basecore
-          python3 tools/srctree.py boot/firmware/mu-basecore assemble --force
-          # The reference S10+ DTB (beyond2lte.dts is tracked; *.dtb is gitignored). It was compiled
-          # from the identical beyond2lte.dts in orhunnx/beyond2lte-uefi.
-          curl -fsSL --retry 3 -o out/mu/Resources/DTBs/beyond2lte.dtb \
-            https://raw.githubusercontent.com/orhunnx/beyond2lte-uefi/f122c7024c5eeef2c8c78dfd08c62708c9ef823d/mu-silicium-overlay/Resources/DTBs/beyond2lte.dtb
-          echo "f64aa61f7cac4366db56011cedee6ade1211f2d14f31d349f0e782870534d5df  out/mu/Resources/DTBs/beyond2lte.dtb" | shasum -a 256 -c -
-          test -f out/mu/Platforms/Samsung/beyond2ltePkg/beyond2lte.dsc
-          test -f out/mu/BootShim/BootShim.S
-          make -s -C "$MU_WORK_TREE/Mu_Basecore/BaseTools/Source/C" -j"$BUILD_JOBS"
-
-      - name: Host tests (loader ASan/UBSan)
-        run: scripts/test-loader.sh
-
-      - name: XnuLoader + beyond2lte firmware
-        env:
-          WORKSPACE: ${{ github.workspace }}/out/mu
-        run: |
-          export WORKSPACE="$MU_WORK_TREE"
-          scripts/build-boot-firmware.sh 2>&1 | tee out/build-boot-firmware.log
-
       - name: AvailabilityVersions and libfirehose_kernel
         run: |
           mkdir -p "$B2L_BUILD_ENV/src" "$B2L_DEPSROOT/usr/local/libexec" \
@@ -203,38 +138,34 @@ jobs:
       - name: XNU kernel (DEVELOPMENT ARM64 B2L)
         run: scripts/build-kernel.sh CWARNFLAGS=-w CXXWARNFLAGS=-w
 
-      - name: Package and verify boot.img
+      - name: Collect kernel
         run: |
           kernel="$(find out/xnu/obj -name mach.development.b2l -type f | head -n 1)"
-          fd="$MU_WORK_TREE/Build/beyond2ltePkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd"
-          loader="$MU_WORK_TREE/Build/B2LXnu/RELEASE_CLANGPDB/AARCH64/XnuLoader.efi"
-          echo "kernel=$kernel"; echo "fd=$fd"; echo "loader=$loader"
-          test -n "$kernel" -a -f "$kernel" -a -f "$fd" -a -f "$loader"
-          python3 scripts/package-boot.py --mu "$MU_WORK_TREE" --firmware "$fd" --kernel "$kernel" \
-            --loader "$loader" --output-dir out/ci-boot \
-            --max-image-bytes 57671680 --boot-partition-bytes 57671680
-          python3 scripts/package-boot.py --verify out/ci-boot/boot.img
-          cp "$kernel" "$fd" "$loader" out/ci-boot/
-          cd out/ci-boot && shasum -a 256 boot.img mach.development.b2l SILICIUM_UEFI.fd XnuLoader.efi | tee SHA256SUMS
+          echo "kernel=$kernel"
+          test -n "$kernel" -a -f "$kernel"
+          cp "$kernel" out/ci-kernel/
+          # symbols, if the build made them
+          find out/xnu -name 'mach.development.b2l*' -maxdepth 5 -type f 2>/dev/null | head -n 10
+          cd out/ci-kernel && shasum -a 256 mach.development.b2l | tee SHA256SUMS
 
       - name: Encrypt (7z AES-256, encrypted file names)
         env:
           B2L_ARTIFACT_PASSWORD: ${{ secrets.B2L_ARTIFACT_PASSWORD }}
         run: |
-          cd out/ci-boot
+          cd out/ci-kernel
           SEVENZIP="$(command -v 7zz || command -v 7z)"
-          "$SEVENZIP" a -t7z -mhe=on -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-boot.7z" \
-            boot.img manifest.json SHA256SUMS mach.development.b2l SILICIUM_UEFI.fd XnuLoader.efi >/dev/null
-          "$SEVENZIP" t -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-boot.7z" >/dev/null
-          ls -l "../beyond2lte-boot.7z"
+          "$SEVENZIP" a -t7z -mhe=on -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-kernel.7z" \
+            mach.development.b2l SHA256SUMS >/dev/null
+          "$SEVENZIP" t -p"$B2L_ARTIFACT_PASSWORD" "../beyond2lte-kernel.7z" >/dev/null
+          ls -l "../beyond2lte-kernel.7z"
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: beyond2lte-boot-${{ github.run_number }}
+          name: beyond2lte-kernel-${{ github.run_number }}
           retention-days: 30
           if-no-files-found: error
           compression-level: 0
           path: |
-            out/beyond2lte-boot.7z
-            out/ci-boot/SHA256SUMS
+            out/beyond2lte-kernel.7z
+            out/ci-kernel/SHA256SUMS

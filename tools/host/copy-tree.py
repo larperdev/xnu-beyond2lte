@@ -63,9 +63,11 @@ def main():
             else:
                 count['skipped'].append(os.path.relpath(s, src))
                 continue
-            # Symlinks keep their own owner/mode: never follow them.
+            # Symlinks keep their own owner/mode: never follow them. Linux has no lchmod:
+            # a symlink's mode bits are not used there, so only regular files are chmodded.
             os.lchown(d, st.st_uid, st.st_gid)
-            os.chmod(d, stat.S_IMODE(st.st_mode), follow_symlinks=False)
+            if not stat.S_ISLNK(st.st_mode):
+                os.chmod(d, stat.S_IMODE(st.st_mode), follow_symlinks=False)
             os.utime(d, ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
     # Directory metadata last, deepest first, so later writes do not change it.
     for out, st in reversed(dirs):
