@@ -1,0 +1,15 @@
+name: Runner smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [beyond2lte-ci]
+    paths: ['.github/workflows/smoke.yml']
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: uname -a
+  mac:
+    runs-on: macos-15
+    steps:
+      - run: uname -a; xcodebuild -version
