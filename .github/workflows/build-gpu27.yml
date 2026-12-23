@@ -67,9 +67,9 @@ jobs:
           set -euo pipefail
           export CARGO_HOME="$PWD/out/rust/cargo" RUSTUP_HOME="$PWD/out/rust/rustup"
           mkdir -p "$CARGO_HOME" "$RUSTUP_HOME"
-          curl -sSf https://static.rust-lang.org/rustup/dist/x86_64-apple-darwin/rustup-init -o out/rust-init
-          chmod +x out/rust-init
-          out/rust-init -y --no-modify-path --profile minimal --default-toolchain 1.98.0 -t aarch64-apple-ios
+          curl -sSf https://static.rust-lang.org/rustup/dist/x86_64-apple-darwin/rustup-init -o out/rustup-init
+          chmod +x out/rustup-init
+          out/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.98.0 -t aarch64-apple-ios
           "$CARGO_HOME/bin/cargo" +1.98.0 --version
           "$CARGO_HOME/bin/rustc" +1.98.0 --version
 
