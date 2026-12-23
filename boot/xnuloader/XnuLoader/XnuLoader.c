@@ -317,11 +317,12 @@ STATIC EFI_STATUS B2lBootXnu(EFI_HANDLE ImageHandle, BOOLEAN Macos)
                 "rd=b2l-userdata b2l_root_off_gib=64 b2l_root_gib=64 b2l_root_rw=1 ignition_level=0 b2l_unsealed_root=1 b2l_arm64e_compat=1 "
                 "b2l_pacga_pair=1 cs_enforcement_disable=1 b2l_system_log=1 b2l_diag=1 exception_log_max_pid=4096");
     else
-        /* iOS 27: HFS slice 128..160 GiB of USERDATA right after macOS (docs/ios27.md), native-cache store
-         * b2l-cache-2.bin on SYSTEM (b2l_native_cache=2). iOS 26 (slice 0..32 GiB) is no longer booted. */
+        /* iOS 27: HFS slice at the start of USERDATA (0..32 GiB; this 128 GB S10+ has only 110.9 GiB
+         * of USERDATA, too small for the upstream 128 GiB offset), native-cache store b2l-cache-2.bin
+         * on SYSTEM (b2l_native_cache=2). */
         AsciiStrCpyS(Args->command_line, sizeof(Args->command_line),
                 "-v debug=0x14e serial=3 cpus=8 keepsyms=1 -enable_kprintf_spam "
-                "rd=b2l-userdata b2l_root_off_gib=128 b2l_root_gib=32 b2l_root_rw=1 b2l_unsealed_root=1 b2l_arm64e_compat=1 b2l_pacga_pair=1 cs_enforcement_disable=1 "
+                "rd=b2l-userdata b2l_root_off_gib=0 b2l_root_gib=32 b2l_root_rw=1 b2l_unsealed_root=1 b2l_arm64e_compat=1 b2l_pacga_pair=1 cs_enforcement_disable=1 "
                 "launchd_unsecure_cache=1 b2l_system_log=1 b2l_native_cache=2 b2l_diag=1 b2l_userspace_bootstrap=1 exception_log_max_pid=4096 b2l_gpu_icons=1"
                 B2L_FB_LOGICAL_ARGS);
     if (!Macos) {   /* the GPU driver chosen in the menu (BootMenuEfi.c), read by the Metal plug-in */
