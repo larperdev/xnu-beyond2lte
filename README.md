@@ -20,6 +20,20 @@ derived from [malthiscode/ios-b1lte](https://github.com/malthiscode/ios-b1lte) (
 > unavailable: 6`) was fixed in `48e7f7e`/`aa4b4e8`; the booted kernel is build `51394503069`.
 > This is an experimental research project, not a product.
 
+## Screenshots — first boot, Galaxy S10+ (SM-G975F)
+
+iOS 27.2 (24B119) on the physical Exynos 9820 S10+, 2026-12-23. The UI is on the
+CoreAnimation CPU renderer (GPU/Metal sets not yet deployed), so the Liquid Glass effects
+are not drawn yet; Wi-Fi and Bluetooth work.
+
+| Home Screen | Settings |
+| --- | --- |
+| ![iOS 27 Home Screen on Galaxy S10+](docs/images/s10plus-home.jpg) | ![iOS 27 Settings on Galaxy S10+](docs/images/s10plus-settings.jpg) |
+
+| General | Search and keyboard |
+| --- | --- |
+| ![iOS 27 Settings → General](docs/images/s10plus-general.jpg) | ![iOS 27 Search and on-screen keyboard](docs/images/s10plus-search.jpg) |
+
 ## Target hardware
 
 | | |
