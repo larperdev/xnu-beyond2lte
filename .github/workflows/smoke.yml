@@ -9,7 +9,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: uname -a
-  mac:
+  mac15arm:
     runs-on: macos-15
+    steps:
+      - run: uname -a; xcodebuild -version
+  mac15intel:
+    runs-on: macos-15-intel
+    steps:
+      - run: uname -a; xcodebuild -version
+  maclatest:
+    runs-on: macos-latest
+    steps:
+      - run: uname -a; xcodebuild -version
+  mac26intel:
+    runs-on: macos-26-intel
     steps:
       - run: uname -a; xcodebuild -version
