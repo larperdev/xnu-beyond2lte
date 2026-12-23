@@ -135,6 +135,15 @@ jobs:
           printf 'export KDKROOT="%s"\nexport B2L_DEPSROOT="%s"\n' "$KDKROOT" "$B2L_DEPSROOT" > "$B2L_BUILD_ENV/env.sh"
           bash scripts/build-firehose.sh
 
+      - name: Generated kernel inputs
+        run: |
+          # The kernel never boots earlier than its build time (B2LPlatformExpert::getGMTTimeOfDay).
+          echo "#define B2L_BUILD_EPOCH $(date +%s)" > xnu/iokit/Kernel/arm/b2l_build_epoch.h
+          # Samsung rear-camera setfile tables (pinned LineageOS sources, hashes checked).
+          python3 tools/host/mk-camsensor-setfiles.py
+          mkdir -p xnu/iokit/Kernel/arm/generated
+          cp drivers/camera/generated/b2l_camsensor_setfiles.h xnu/iokit/Kernel/arm/generated/
+
       - name: XNU kernel (DEVELOPMENT ARM64 B2L)
         run: scripts/build-kernel.sh CWARNFLAGS=-w CXXWARNFLAGS=-w
 

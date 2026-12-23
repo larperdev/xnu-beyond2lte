@@ -4,7 +4,21 @@
  */
 #include <pexpert/pexpert.h>
 #include <kern/kalloc.h>   /* B1L-0149: WiFi firmware buffers */
+#if defined(__has_include)
+#if __has_include("b2l_userspace_payload.h")
 #include "b2l_userspace_payload.h"
+#define B2L_HAVE_USERSPACE_PAYLOAD 1
+#endif
+#endif
+#ifndef B2L_HAVE_USERSPACE_PAYLOAD
+/* The generated payload built from Apple's launchd cache is not in Git (kernel/excludes).
+ * Without it the native migration bootstrap cannot be published; keep placeholder symbols
+ * for the payload comparison, and do not publish the launcher below. */
+#define B2L_HAVE_USERSPACE_PAYLOAD 0
+static const unsigned char b2l_apps_executable[1];
+static const unsigned char b2l_apps_job[1];
+static const unsigned char b2l_apps_launch_cache[1];
+#endif
 #include "b2l_springboard_payload.h"
 #include "b2l_apps_payload_compare.h"
 static int b2l_apps_cache_ready;
@@ -308,6 +322,7 @@ static void b2l_userspace_before_init(void)
         return;
     }
     error=0;
+#if B2L_HAVE_USERSPACE_PAYLOAD
     static const char *const dirs[]={"/usr/local","/usr/local/libexec","/System/Library/LaunchDaemons","/private/var/db"};
     for(unsigned i=0;i<sizeof(dirs)/sizeof(dirs[0]);i++)if((error=b2l_apps_directory(dirs[i],ctx)))goto out;
     error=b2l_apps_publish("/usr/local/libexec/b2l-system-app-bootstrap-v4","/usr/local/libexec/.b2l-system-app-bootstrap-v4",b2l_apps_executable,sizeof(b2l_apps_executable),0755,ctx);
@@ -318,4 +333,7 @@ static void b2l_userspace_before_init(void)
     if(!error)error=VFS_SYNC(vnode_mount(rootvnode),MNT_WAIT,ctx);
     if(!error)b2l_apps_cache_ready=1;
 out:printf("B2L APPS: native migration bootstrap publication error=%d\n",error);
+#else
+    printf("B2L APPS: bootstrap payload not built; native migration launcher not published\n");
+#endif
 }
