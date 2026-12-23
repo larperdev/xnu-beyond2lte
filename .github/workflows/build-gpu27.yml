@@ -1,0 +1,185 @@
+# Build the iOS 27 GPU userland set b2l-metal27-v1 on a GitHub macOS runner:
+#   StarbiteMetal.bundle (frontend + metal2vulkan bridge + Mesa 26.2.6 PanVK + libmali_metal),
+#   m2vtest and mmtest, staged flat under b2l-metal27-v1/ for SYSTEM (kernel seed publishes them).
+# This is Scion's iOS 27 stack through gpu/scion27/b2l/mk-panvk-b2l.sh. Everything is built from
+# pinned sources; Mesa 26.2.6 is downloaded from archive.mesa3d.org and sha256-checked by the script.
+name: Build iOS 27 Metal GPU set (b2l-metal27-v1)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [beyond2lte-ci]
+    paths:
+      - 'gpu/scion27/**'
+      - '.github/workflows/build-gpu27.yml'
+
+jobs:
+  gpu27:
+    name: Mesa 26.2.6 + metal2vulkan + mali-metal (iOS arm64)
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /Users/runner/Library/Android /usr/local/share/dotnet || true
+          df -h /
+
+      - name: Probe toolchain
+        run: |
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          which rustup cargo rustc || true
+          rustc --version || true
+          xcrun --sdk iphoneos --find metal || true
+          ls -d /Applications/Xcode*.app || true
+
+      - name: "Host tools environment (micromamba: LLVM 23, clang, spirv-tools, libclc, bison, flex, meson, ninja)"
+        run: |
+          set -euo pipefail
+          mkdir -p out/bin out/panvk out/rust
+          curl -LsSf https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-osx-64 -o out/bin/micromamba
+          chmod +x out/bin/micromamba
+          export MAMBA_ROOT_PREFIX="$PWD/out/mamba"
+          out/bin/micromamba create -y -p "$PWD/out/panvk/hostenv" -c conda-forge \
+            llvmdev=23 llvm-tools=23 clang=23 clangxx=23 bison flex pkg-config spirv-tools libclc \
+            python=3.12 meson ninja
+          ls out/panvk/hostenv/bin/llvm-config out/panvk/hostenv/bin/llvm-as out/panvk/hostenv/bin/meson out/panvk/hostenv/bin/ninja
+          out/panvk/hostenv/bin/llvm-config --version
+
+      - name: Python venv (meson, ninja, mako, pyyaml, packaging)
+        run: |
+          set -euo pipefail
+          out/panvk/hostenv/bin/python3 -m venv out/venv312
+          out/venv312/bin/pip install --quiet --upgrade pip meson ninja mako pyyaml packaging
+          out/venv312/bin/meson --version
+
+      - name: Rust 1.98.0 + aarch64-apple-ios
+        run: |
+          set -euo pipefail
+          export CARGO_HOME="$PWD/out/rust/cargo" RUSTUP_HOME="$PWD/out/rust/rustup"
+          mkdir -p "$CARGO_HOME" "$RUSTUP_HOME"
+          curl -sSf https://static.rust-lang.org/rustup/dist/x86_64-apple-darwin/rustup-init -o out/rust-init
+          chmod +x out/rust-init
+          out/rust-init -y --no-modify-path --profile minimal --default-toolchain 1.98.0 -t aarch64-apple-ios
+          "$CARGO_HOME/bin/cargo" +1.98.0 --version
+          "$CARGO_HOME/bin/rustc" +1.98.0 --version
+
+      - name: Metal compiler
+        run: |
+          set -euo pipefail
+          if ! xcrun --sdk iphoneos --find metal >/dev/null 2>&1; then
+            echo "Metal compiler missing; trying xcodebuild -downloadComponent MetalToolchain"
+            xcodebuild -downloadComponent MetalToolchain || true
+          fi
+          xcrun --sdk iphoneos --find metal
+          xcrun --sdk iphoneos metal --version
+
+      - name: Prepare environment file and Mesa 26.2.6 tarball
+        run: |
+          set -euo pipefail
+          O="$PWD/out/panvk"
+          mkdir -p "$O"
+          curl -fL --retry 3 -o "$O/mesa-26.2.6.tar.xz" https://archive.mesa3d.org/mesa-26.2.6.tar.xz
+          shasum -a 256 "$O/mesa-26.2.6.tar.xz" | tee "$O/mesa-26.2.6.sha256"
+          cat > out/env.sh <<EOF
+          export O=$O
+          export HOSTENV=$O/hostenv
+          export LIBCLC=$O/hostenv
+          export TOOLS=$O/hostenv/bin
+          export MESA_TARBALL=$O/mesa-26.2.6.tar.xz
+          export VENV=$PWD/out/venv312
+          export CARGO_HOME=$PWD/out/rust/cargo
+          export RUSTUP_HOME=$PWD/out/rust/rustup
+          export LLVM_AS=$O/hostenv/bin/llvm-as
+          export DEVELOPER_DIR=\$(xcode-select -p)
+          export IOS_SDK=\$(xcrun --sdk iphoneos --show-sdk-path)
+          export PATH=$O/hostenv/bin:$PWD/out/rust/cargo/bin:$PWD/out/venv312/bin:\$PATH
+          EOF
+          cat out/env.sh
+
+      - name: PanVK (Mesa 26.2.6 for iOS arm64 + host CLC tools)
+        run: |
+          set -euo pipefail
+          . out/env.sh
+          bash gpu/scion27/b2l/mk-panvk-b2l.sh panvk > out/panvk-step.log 2>&1 || {
+            tail -n 120 out/panvk-step.log
+            for f in out/panvk/metal27/build/mesa/meson-clc-host.log out/panvk/metal27/build/mesa/ninja-clc-host.log \
+                     out/panvk/metal27/build/mesa/meson-vk26.log out/panvk/metal27/build/mesa/ninja-vk26.log; do
+              [ -f "$f" ] && { echo "===== $f"; tail -n 80 "$f"; }
+            done
+            exit 1; }
+          tail -n 30 out/panvk-step.log
+          ls -lh out/panvk/ios/libvulkan_panfrost.dylib
+
+      - name: Bridge (Rust metal2vulkan for iOS arm64)
+        run: |
+          set -euo pipefail
+          . out/env.sh
+          bash gpu/scion27/b2l/mk-panvk-b2l.sh bridge > out/bridge-step.log 2>&1 || {
+            tail -n 120 out/bridge-step.log
+            [ -f out/panvk/build/m2v-bridge/build-ios.log ] && tail -n 100 out/panvk/build/m2v-bridge/build-ios.log
+            exit 1; }
+          tail -n 20 out/bridge-step.log
+          ls -lh out/panvk/ios/libnative_metal_bridge.a
+
+      - name: mali-metal (native driver + mmtest, Bifrost v7)
+        run: |
+          set -euo pipefail
+          . out/env.sh
+          bash gpu/scion27/b2l/mk-panvk-b2l.sh mali > out/mali-step.log 2>&1 || {
+            tail -n 120 out/mali-step.log
+            exit 1; }
+          tail -n 20 out/mali-step.log
+          ls -lh out/panvk/ios/libmali_metal.dylib out/panvk/ios/mmtest
+
+      - name: Bundle (StarbiteMetal.bundle + m2vtest)
+        run: |
+          set -euo pipefail
+          . out/env.sh
+          bash gpu/scion27/b2l/mk-panvk-b2l.sh bundle > out/bundle-step.log 2>&1 || {
+            tail -n 120 out/bundle-step.log
+            exit 1; }
+          tail -n 40 out/bundle-step.log
+          find out/panvk/stage -maxdepth 6 -type f -ls
+
+      - name: Stage b2l-metal27-v1
+        run: |
+          set -euo pipefail
+          S=out/panvk/stage
+          B=$S/System/Library/Extensions/StarbiteMetal.bundle
+          D=out/gpu27/b2l-metal27-v1
+          rm -rf out/gpu27 && mkdir -p "$D"
+          cp "$B/StarbiteMetal" "$B/libmali_metal.dylib" "$B/libvulkan_panfrost.dylib" "$B/Info.plist" "$D/"
+          cp "$B/_CodeSignature/CodeResources" "$D/CodeResources"
+          cp "$S/usr/local/bin/m2vtest" "$D/m2vtest"
+          [ ! -f "$S/private/var/tmp/mmtest" ] || cp "$S/private/var/tmp/mmtest" "$D/mmtest"
+          (cd "$D" && find . -type f | sort | xargs shasum -a 256 | tee SHA256SUMS)
+          tar czf out/b2l-metal27-v1.tar.gz -C out/gpu27 b2l-metal27-v1
+          ls -lh out/b2l-metal27-v1.tar.gz
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: b2l-metal27-v1
+          retention-days: 30
+          if-no-files-found: error
+          path: out/b2l-metal27-v1.tar.gz
+
+      - name: Debug logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b2l-gpu27-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            out/*-step.log
+            out/panvk/metal27/build/mesa/*.log
+            out/panvk/build/m2v-bridge/build-ios.log
