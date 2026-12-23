@@ -48,10 +48,12 @@ jobs:
           chmod +x out/bin/micromamba
           export MAMBA_ROOT_PREFIX="$PWD/out/mamba"
           out/bin/micromamba create -y -p "$PWD/out/panvk/hostenv" -c conda-forge \
-            llvmdev=23 llvm-tools=23 clang=23 clangxx=23 bison flex pkg-config spirv-tools libclc \
+            llvmdev=23 llvm-tools=23 clang=23 clangxx=23 bison flex pkg-config spirv-tools \
             python=3.12 meson ninja
+          out/bin/micromamba create -y -p "$PWD/out/panvk/libclc-env" -c conda-forge libclc
           ls out/panvk/hostenv/bin/llvm-config out/panvk/hostenv/bin/llvm-as out/panvk/hostenv/bin/meson out/panvk/hostenv/bin/ninja
           out/panvk/hostenv/bin/llvm-config --version
+          find out/panvk/libclc-env -name '*.pc' -o -name 'libclc*' | head -n 20
 
       - name: Python venv (meson, ninja, mako, pyyaml, packaging)
         run: |
@@ -91,7 +93,7 @@ jobs:
           cat > out/env.sh <<EOF
           export O=$O
           export HOSTENV=$O/hostenv
-          export LIBCLC=$O/hostenv
+          export LIBCLC=$O/libclc-env
           export TOOLS=$O/hostenv/bin
           export MESA_TARBALL=$O/mesa-26.2.6.tar.xz
           export VENV=$PWD/out/venv312
