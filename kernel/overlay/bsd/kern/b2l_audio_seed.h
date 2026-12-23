@@ -266,10 +266,22 @@ b2l_audio_seed(vfs_context_t ctx)
 	int major = cdevsw_add(-1, &b2l_haud_cdevsw);
 	void *node = major < 0 ? NULL : devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-audio");
 	int e = 0, moved = 0;
-	// shortcut: if a publication fails after the move, the next boot finds .before-V taken and stops (logged); rename it by hand.
+	/* An older bundle (or the empty directory a boot without SYSTEM:/b2l-audio-v3 left behind) is moved aside
+	 * first. If that backup name is already taken (a boot failed after moving once), try the next name; never
+	 * let a taken backup name block publication. */
 	if (b2l_layout_exists(B2L_HAUD_DRV "/." B2L_HAUD_V, ctx) != 1 && b2l_layout_exists(B2L_HAUD_DRV, ctx) == 1) {
-		e = b2l_kernel_rename_excl(B2L_HAUD_DRV, "/System/Library/Audio/Plug-Ins/HakiosAudio.driver.before-" B2L_HAUD_V, ctx);
-		moved = !e;
+		static char backup[160];
+		for (unsigned i = 0; i < 16; i++) {
+			if (i == 0)
+				snprintf(backup, sizeof(backup), "/System/Library/Audio/Plug-Ins/HakiosAudio.driver.before-" B2L_HAUD_V);
+			else
+				snprintf(backup, sizeof(backup), "/System/Library/Audio/Plug-Ins/HakiosAudio.driver.before-" B2L_HAUD_V "-%u", i + 1);
+			if (b2l_layout_exists(backup, ctx) == 1) continue;
+			e = b2l_kernel_rename_excl(B2L_HAUD_DRV, backup, ctx);
+			if (!e) { moved = 1; break; }
+			if (e != EEXIST) break;
+		}
+		if (!moved) e = 0;   /* publish into the directory as it is */
 	}
 	if (!e) e = b2l_apps_directory(B2L_HAUD_DRV, ctx);
 	if (!e) e = b2l_gl_publish_one(B2L_HAUD_V "/HakiosAudio", B2L_HAUD_DRV "/HakiosAudio", B2L_HAUD_DRV "/.HakiosAudio", ctx);
