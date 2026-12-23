@@ -67,7 +67,7 @@ jobs:
           rm -rf out/gpu-old
           mkdir -p out/gpu-old
           cp -R "$HOME/Developer/s10-port/build-metal/b2l-metal-v189" out/gpu-old/
-          (cd out/gpu-old && find b2l-metal-v189 -type f | sort | xargs shasum -a 256 | tee ../SHA256SUMS)
+          (cd out/gpu-old && find b2l-metal-v189 -type f | sort | xargs shasum -a 256 | tee SHA256SUMS)
           tar czf out/b2l-metal-v189.tar.gz -C out/gpu-old b2l-metal-v189 SHA256SUMS
           ls -lh out/b2l-metal-v189.tar.gz
 
