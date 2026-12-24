@@ -45,6 +45,7 @@ enum {
 	kB2LFBGetID                   = 7,
 	kB2LFBGetDisplaySize          = 8,
 	kB2LFBIsMainDisplay           = 18,
+	kB2LFBRequestPowerChange      = 12,
 	kB2LFBGetDotPitch             = 28,
 	kB2LFBNotifications           = 72,
 	kB2LFBFrameInfoDescriptor     = 74,
@@ -98,6 +99,7 @@ public:
 	OSArray      *fClients;
 	uint32_t      fSwapID;
 	bool          fConsolePaused;
+	bool          fDisplayOn;       /* B1L-0530: RequestPowerChange state (panel sleep/wake) */
 
 	bool start(IOService *provider) APPLE_KEXT_OVERRIDE;
 	void addClient(IOMobileFramebufferUserClient *client);
@@ -285,6 +287,7 @@ AppleCLCD::start(IOService *provider)
 	fLogicalW = fWidth;
 	fLogicalH = fHeight;
 	fScaled = false;
+	fDisplayOn = true;
 	uint32_t lw = 0, lh = 0;
 	if (PE_parse_boot_argn("b2l_fb_lw", &lw, sizeof(lw)) &&
 	    PE_parse_boot_argn("b2l_fb_lh", &lh, sizeof(lh))) {
@@ -1411,6 +1414,23 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
 		out[0] = 1;
 		outCount = 1;
 		break;
+	case kB2LFBRequestPowerChange: {
+		/* B1L-0530: backboardd asks for the display off (0) when it sleeps and on (!0) when it wakes.
+		 * Without this the panel stayed lit on the last frame at the dimmed brightness (the frozen
+		 * low-brightness lock screen). */
+		if (args->scalarInputCount != 1 || args->scalarInput == NULL ||
+		    args->structureInputSize != 0 || args->structureInputDescriptor != NULL ||
+		    args->scalarOutputCount != 0 || args->structureOutputSize != 0 ||
+		    args->structureOutputDescriptor != NULL) {
+			return kIOReturnBadArgument;
+		}
+		bool on = args->scalarInput[0] != 0;
+		if (on != fFB->fDisplayOn) {
+			fFB->fDisplayOn = on;
+			b2l_panel_display(on);
+		}
+		break;
+	}
 	case kB2LFBGetDotPitch:
 		out[0] = B2L_FB_DOT_PITCH;
 		outCount = 1;

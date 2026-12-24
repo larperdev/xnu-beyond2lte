@@ -132,11 +132,14 @@ static int b2l_dsi_read(uint8_t reg, unsigned n, uint8_t *out)
 static const uint8_t b2l_key2_on[3] = { 0xF0, 0x5A, 0x5A }, b2l_key2_off[3] = { 0xF0, 0xA5, 0xA5 }, b2l_gamma_upd[2] = { 0xF7, 0x03 };
 
 /* writes the AOR, latches it, reads it back; level-2 key closed again in every case */
+static uint32_t b2l_panel_cur_aor;   /* last AOR written, re-applied after sleep out (B1L-0530) */
+
 static bool b2l_panel_set_aor(uint32_t v, bool say = true)
 {
     uint8_t aor[3] = { 0xB1, (uint8_t)(v >> 8), (uint8_t)v }, rb[2] = { 0, 0 };
     bool ok = b2l_dsi_cmd(b2l_key2_on, 3) && b2l_dsi_cmd(aor, 3) && b2l_dsi_cmd(b2l_gamma_upd, 2) &&
         b2l_dsi_read(0xB1, 2, rb) == 2 && ((uint32_t)rb[0] << 8 | rb[1]) == v;
+    if (ok) b2l_panel_cur_aor = v;
     bool was_dead = b2l_dsi_dead;
     b2l_dsi_dead = false;   /* the key is closed even after a failure */
     b2l_dsi_cmd(b2l_key2_off, 3);
@@ -264,6 +267,7 @@ static void b2l_panel_thread(void *, wait_result_t)
     if (!test || b2l_dsi_dead || naor != 2 || start < B2L_AOR_MIN || start > B2L_AOR_MAX) {
         IOLockUnlock(b2l_dsi_lock);
         if (!b2l_dsi_dead && naor == 2 && start >= B2L_AOR_MIN && start <= B2L_AOR_MAX) {
+            b2l_panel_cur_aor = start;
             b2l_diag_record("B2L PANEL: slider linked, start AOR %04x, range %04x..%04x\n", start, B2L_AOR_MIN, B2L_AOR_MAX);
             b2l_panel_link(start);
             return;
@@ -281,6 +285,43 @@ static void b2l_panel_thread(void *, wait_result_t)
     b2l_dsi_dead = b2l_dsi_dead || !ok || !back;
     b2l_diag_record("B2L PANEL: test %s, start AOR %s\n", ok ? "done" : "FAILED", back ? "restored" : "NOT restored");
     IOLockUnlock(b2l_dsi_lock);
+}
+
+/* B1L-0530: display sleep/wake for IOMobileFramebuffer selector 12 (RequestPowerChange).
+ * DCS short writes only: 0x28 display off + 0x10 sleep in going down, 0x11 sleep out then 0x29 display on coming up
+ * (120 ms between, as Samsung's panel drivers wait). Runs on backboardd's thread from the user client, never in the
+ * swap path; the DSIM lock is not held across the wake delay. Kill switch: b2l_panel_sleep=0. */
+static bool b2l_dsi_short(uint8_t cmd)
+{
+    if (b2l_dsi_dead) return false;
+    if (!b2l_dsi_wait(B2L_DSIM_FIFOCTRL, 1u << 10, 50)) { b2l_dsi_fail("header FIFO not empty"); return false; }
+    b2l_dsi_wr(B2L_DSIM_INTSRC, 1u << 28);
+    b2l_dsi_wr(B2L_DSIM_PKTHDR, 0x15u | ((uint32_t)cmd << 8));
+    if (!b2l_dsi_wait(B2L_DSIM_FIFOCTRL, 1u << 10, 50)) { b2l_dsi_fail("short packet not sent in 50 ms"); return false; }
+    return true;
+}
+
+extern "C" void b2l_panel_display(bool on)
+{
+    uint32_t enable = 1;
+    PE_parse_boot_argn("b2l_panel_sleep", &enable, sizeof(enable));
+    if (!enable || b2l_dsi == NULL || b2l_dsi_lock == NULL) return;
+    if (on) {
+        IOLockLock(b2l_dsi_lock);
+        bool ok = b2l_dsi_short(0x11);   /* sleep out */
+        IOLockUnlock(b2l_dsi_lock);
+        if (ok) IOSleep(120);
+        IOLockLock(b2l_dsi_lock);
+        ok = ok && b2l_dsi_short(0x29);  /* display on */
+        if (ok && b2l_panel_cur_aor) (void)b2l_panel_set_aor(b2l_panel_cur_aor, false);
+        IOLockUnlock(b2l_dsi_lock);
+        b2l_diag_record("B2L PANEL: display on (%s)\n", ok ? "ok" : "FAILED");
+    } else {
+        IOLockLock(b2l_dsi_lock);
+        bool ok = b2l_dsi_short(0x28) && b2l_dsi_short(0x10);   /* display off, sleep in */
+        IOLockUnlock(b2l_dsi_lock);
+        b2l_diag_record("B2L PANEL: display off (%s)\n", ok ? "ok" : "FAILED");
+    }
 }
 
 static void b2l_panel_start(void)
